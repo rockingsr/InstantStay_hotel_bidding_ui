@@ -1,35 +1,22 @@
 {
-  "name": "instay_ui",
+  "name": "instay-monorepo",
+  "version": "6.1.0",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+  "packageManager": "pnpm@9.12.2",
+  "engines": {
+    "node": ">=20.11.0"
   },
-  "dependencies": {
-    "@capacitor/android": "^8.5.3",
-    "@capacitor/cli": "^8.5.3",
-    "@capacitor/core": "^8.5.3",
-    "@capacitor/haptics": "^8.0.2",
-    "@capacitor/ios": "^8.5.3",
-    "@capacitor/status-bar": "^8.0.4",
-    "@tailwindcss/vite": "^4.3.3",
-    "h3-js": "^4.5.0",
-    "leaflet": "^1.9.4",
-    "lucide-react": "^1.61.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.3"
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "verify:zero-demo": "bash scripts/verify-zero-demo.sh"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.2",
-    "oxlint": "^1.88.0",
-    "vite": "^8.3.4"
+    "@types/node": "^20.14.10",
+    "turbo": "^2.1.3",
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.2"
   }
 }

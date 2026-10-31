@@ -1,0 +1,14 @@
+{
+  "name": "@instay/partner-kiosk",
+  "version": "6.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'Stub: partner-kiosk build'",
+    "typecheck": "echo 'Stub: partner-kiosk typecheck'",
+    "test": "echo 'Stub: partner-kiosk test'",
+    "lint": "echo 'Stub: partner-kiosk lint'"
+  },
+  "dependencies": {
+    "@instay/shared-types": "workspace:*"
+  }
+}

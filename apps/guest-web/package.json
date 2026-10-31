@@ -1,0 +1,14 @@
+{
+  "name": "@instay/guest-web",
+  "version": "6.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'Stub: guest-web build'",
+    "typecheck": "echo 'Stub: guest-web typecheck'",
+    "test": "echo 'Stub: guest-web test'",
+    "lint": "echo 'Stub: guest-web lint'"
+  },
+  "dependencies": {
+    "@instay/shared-types": "workspace:*"
+  }
+}

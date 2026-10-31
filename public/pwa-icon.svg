@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="128" fill="#07090e"/>
-  <rect x="24" y="24" width="464" height="464" rx="104" fill="none" stroke="#a3e635" stroke-width="12" opacity="0.4"/>
-  <!-- H3 Hexagon Outline -->
-  <polygon points="256,60 410,150 410,330 256,420 102,330 102,150" fill="none" stroke="#a3e635" stroke-width="16" stroke-dasharray="16,8"/>
-  <text x="256" y="280" font-family="system-ui, -apple-system, sans-serif" font-size="140" font-weight="900" fill="#a3e635" text-anchor="middle" dominant-baseline="middle">in</text>
-  <text x="256" y="370" font-family="monospace" font-size="34" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="4">STAY</text>
-</svg>

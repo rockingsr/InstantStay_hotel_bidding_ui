@@ -1,0 +1,14 @@
+{
+  "name": "@instay/admin-portal",
+  "version": "6.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'Stub: admin-portal build'",
+    "typecheck": "echo 'Stub: admin-portal typecheck'",
+    "test": "echo 'Stub: admin-portal test'",
+    "lint": "echo 'Stub: admin-portal lint'"
+  },
+  "dependencies": {
+    "@instay/shared-types": "workspace:*"
+  }
+}

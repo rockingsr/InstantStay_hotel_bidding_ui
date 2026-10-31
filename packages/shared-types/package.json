@@ -1,0 +1,31 @@
+{
+  "name": "@instay/shared-types",
+  "version": "6.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./financials": "./src/financials.ts",
+    "./business-date": "./src/business-date.ts",
+    "./ed25519-token": "./src/ed25519-token.ts",
+    "./schemas": "./src/schemas.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "tweetnacl": "^1.0.3",
+    "tweetnacl-util": "^0.15.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.2"
+  }
+}

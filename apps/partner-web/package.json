@@ -1,0 +1,14 @@
+{
+  "name": "@instay/partner-web",
+  "version": "6.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'Stub: partner-web build'",
+    "typecheck": "echo 'Stub: partner-web typecheck'",
+    "test": "echo 'Stub: partner-web test'",
+    "lint": "echo 'Stub: partner-web lint'"
+  },
+  "dependencies": {
+    "@instay/shared-types": "workspace:*"
+  }
+}
