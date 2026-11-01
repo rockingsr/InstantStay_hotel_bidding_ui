@@ -30,7 +30,7 @@ describe('useAuctionStore', () => {
   it('starts an auction and transitions status to BROADCASTING', () => {
     const now = nowServerMs();
     useAuctionStore.getState().startAuction({
-      auction_id: 'auc-101',
+      auction_id: 'auc_101',
       room_tier: 'DELUXE',
       gross_bid_paise: 250_000 as Paise,
       business_date: '2026-11-01',
@@ -40,7 +40,7 @@ describe('useAuctionStore', () => {
 
     const auction = useAuctionStore.getState().activeAuction;
     expect(auction).not.toBeNull();
-    expect(auction?.auction_id).toBe('auc-101');
+    expect(auction?.auction_id).toBe('auc_101');
     expect(auction?.status).toBe('BROADCASTING');
     expect(auction?.room_tier).toBe('DELUXE');
     expect(auction?.gross_bid_paise).toBe(250_000);
@@ -50,7 +50,7 @@ describe('useAuctionStore', () => {
   it('adds offers and sorts them in ascending order of offer_gross_paise', () => {
     const now = nowServerMs();
     useAuctionStore.getState().startAuction({
-      auction_id: 'auc-102',
+      auction_id: 'auc_102',
       room_tier: 'DELUXE',
       gross_bid_paise: 300_000 as Paise,
       business_date: '2026-11-01',
@@ -60,9 +60,9 @@ describe('useAuctionStore', () => {
 
     // Add higher-priced offer first
     useAuctionStore.getState().addOffer({
-      offer_id: 'off-expensive',
-      auction_id: 'auc-102',
-      property_id: 'prop-2',
+      offer_id: 'off_expensive',
+      auction_id: 'auc_102',
+      property_id: 'prop_2',
       property_name: 'Hotel Oberoi Bareilly',
       star_rating: 4,
       room_tier: 'DELUXE',
@@ -75,9 +75,9 @@ describe('useAuctionStore', () => {
 
     // Add lower-priced offer second
     useAuctionStore.getState().addOffer({
-      offer_id: 'off-cheap',
-      auction_id: 'auc-102',
-      property_id: 'prop-1',
+      offer_id: 'off_cheap',
+      auction_id: 'auc_102',
+      property_id: 'prop_1',
       property_name: 'Hotel Clarks Bareilly',
       star_rating: 4,
       room_tier: 'DELUXE',
@@ -91,17 +91,69 @@ describe('useAuctionStore', () => {
     const state = useAuctionStore.getState();
     expect(state.offers.length).toBe(2);
     // Lower price first
-    expect(state.offers[0]!.offer_id).toBe('off-cheap');
+    expect(state.offers[0]!.offer_id).toBe('off_cheap');
     expect(state.offers[0]!.offer_gross_paise).toBe(260_000);
-    expect(state.offers[1]!.offer_id).toBe('off-expensive');
+    expect(state.offers[1]!.offer_id).toBe('off_expensive');
     // Auction status transitions to OFFERS_RECEIVED
     expect(state.activeAuction?.status).toBe('OFFERS_RECEIVED');
   });
 
-  it('accepts an offer and transitions status to PAYMENT_PENDING', () => {
+  it('upserts offers by property_id to prevent duplicate cards on revised counter-offers', () => {
     const now = nowServerMs();
     useAuctionStore.getState().startAuction({
-      auction_id: 'auc-103',
+      auction_id: 'auc_102_upsert',
+      room_tier: 'DELUXE',
+      gross_bid_paise: 300_000 as Paise,
+      business_date: '2026-11-01',
+      expires_at_epoch_ms: now + 60_000,
+      guest_distance_m: 400,
+    });
+
+    // Hotel Clarks Bareilly submits initial offer
+    useAuctionStore.getState().addOffer({
+      offer_id: 'off_initial',
+      auction_id: 'auc_102_upsert',
+      property_id: 'prop_clarks',
+      property_name: 'Hotel Clarks Bareilly',
+      star_rating: 4,
+      room_tier: 'DELUXE',
+      offer_gross_paise: 290_000 as Paise,
+      perks: ['BUFFET_BREAKFAST'],
+      distance_m: 350,
+      eta_minutes: 6,
+      received_at_epoch_ms: now,
+    });
+
+    expect(useAuctionStore.getState().offers.length).toBe(1);
+    expect(useAuctionStore.getState().offers[0]!.offer_gross_paise).toBe(290_000);
+
+    // Hotel Clarks Bareilly submits revised counter-offer with NEW offer_id
+    useAuctionStore.getState().addOffer({
+      offer_id: 'off_revised_counter',
+      auction_id: 'auc_102_upsert',
+      property_id: 'prop_clarks',
+      property_name: 'Hotel Clarks Bareilly',
+      star_rating: 4,
+      room_tier: 'DELUXE',
+      offer_gross_paise: 270_000 as Paise,
+      perks: ['BUFFET_BREAKFAST', 'LATE_CHECKOUT_2PM'],
+      distance_m: 350,
+      eta_minutes: 6,
+      received_at_epoch_ms: now + 5000,
+    });
+
+    const offers = useAuctionStore.getState().offers;
+    // Must remain 1 offer (upserted for prop_clarks), not 2
+    expect(offers.length).toBe(1);
+    expect(offers[0]!.offer_id).toBe('off_revised_counter');
+    expect(offers[0]!.offer_gross_paise).toBe(270_000);
+    expect(offers[0]!.perks).toContain('LATE_CHECKOUT_2PM');
+  });
+
+  it('accepts an offer, transitions status to PAYMENT_PENDING, and records 180s hold', () => {
+    const now = nowServerMs();
+    useAuctionStore.getState().startAuction({
+      auction_id: 'auc_103',
       room_tier: 'EXECUTIVE',
       gross_bid_paise: 400_000 as Paise,
       business_date: '2026-11-01',
@@ -109,17 +161,26 @@ describe('useAuctionStore', () => {
       guest_distance_m: 500,
     });
 
-    useAuctionStore.getState().acceptOffer('auc-103', 'off-chosen');
+    const paymentHoldExpiry = now + 180_000;
+    useAuctionStore.getState().acceptOffer('auc_103', 'off_chosen', paymentHoldExpiry);
 
     const auction = useAuctionStore.getState().activeAuction;
     expect(auction?.status).toBe('PAYMENT_PENDING');
-    expect(auction?.accepted_offer_id).toBe('off-chosen');
+    expect(auction?.accepted_offer_id).toBe('off_chosen');
+    expect(auction?.payment_hold_expires_at_epoch_ms).toBe(paymentHoldExpiry);
+
+    // Context-aware getRemainingTtlMs switches to payment hold (180s), not 60s
+    const remainingHold = useAuctionStore.getState().getRemainingPaymentHoldTtlMs();
+    expect(remainingHold).toBeGreaterThan(170_000);
+    expect(remainingHold).toBeLessThanOrEqual(180_000);
+    expect(useAuctionStore.getState().getRemainingTtlMs()).toBe(remainingHold);
+    expect(useAuctionStore.getState().isPaymentHoldExpired()).toBe(false);
   });
 
-  it('processes WebSocket events seamlessly (PAYMENT_CAPTURED & REFUND_PENDING)', () => {
+  it('validates inbound WebSocket frames and updates store via WsServerFrameSchema', () => {
     const now = nowServerMs();
     useAuctionStore.getState().startAuction({
-      auction_id: 'auc-104',
+      auction_id: 'auc_104',
       room_tier: 'STANDARD',
       gross_bid_paise: 180_000 as Paise,
       business_date: '2026-11-01',
@@ -127,30 +188,39 @@ describe('useAuctionStore', () => {
       guest_distance_m: 200,
     });
 
-    // 1. PAYMENT_CAPTURED
+    // 1. PAYMENT_CAPTURED with valid frame
     useAuctionStore.getState().handleWebSocketEvent({
       type: 'PAYMENT_CAPTURED',
       payload: {
-        booking_id: 'bkg-999',
-        auction_id: 'auc-104',
-        property_id: 'prop-clarks',
+        booking_id: 'bkg_999',
+        auction_id: 'auc_104',
+        property_id: 'prop_clarks',
         allocated_room_type: 'STANDARD',
         gross_paise: 180_000,
         business_date: '2026-11-01',
-        ed25519_keycard_token: 'ed25519_signed_pass_token_abc',
+        ed25519_keycard_token: 'ed25519_signed_pass_token_abcdef1234567890',
       },
     });
 
     let state = useAuctionStore.getState();
     expect(state.activeAuction?.status).toBe('CAPTURED');
-    expect(state.activeAuction?.booking_id).toBe('bkg-999');
-    expect(state.activeAuction?.ed25519_keycard_token).toBe('ed25519_signed_pass_token_abc');
+    expect(state.activeAuction?.booking_id).toBe('bkg_999');
+    expect(state.activeAuction?.ed25519_keycard_token).toBe('ed25519_signed_pass_token_abcdef1234567890');
 
-    // 2. REFUND_PENDING (e.g. late webhook reaper)
+    // 2. Malformed frame (e.g. invalid action/type) should be safely rejected without crashing
+    useAuctionStore.getState().handleWebSocketEvent({
+      type: 'INVALID_FRAME_TYPE',
+      payload: { corrupt: true },
+    });
+
+    // State remains CAPTURED
+    expect(useAuctionStore.getState().activeAuction?.status).toBe('CAPTURED');
+
+    // 3. REFUND_PENDING
     useAuctionStore.getState().handleWebSocketEvent({
       type: 'REFUND_PENDING',
       payload: {
-        booking_id: 'bkg-999',
+        booking_id: 'bkg_999',
         payment_order_id: 'order_rzp_123',
         reason: 'Hold TTL expired before PG webhook arrival',
         refund_amount_paise: 180_000,
@@ -182,22 +252,37 @@ describe('useAuctionStore', () => {
     });
   });
 
-  it('hydrates active auction state from backend snapshot (reconciling seconds to ms)', async () => {
+  it('hydrates active auction state and deduplicates multiple offers for same property', async () => {
     const mockFetcher = async () => ({
       active: true,
       auction: {
-        auction_id: 'auc-hydrated',
+        auction_id: 'auc_hydrated',
         room_tier: 'SUITE' as const,
         bid_amount_paise: 500_000,
         business_date: '2026-11-01',
         expires_at: Math.floor(Date.now() / 1000) + 45, // Python epoch seconds
+        payment_hold_expires_at: Math.floor(Date.now() / 1000) + 180,
         guest_distance_m: 600,
       },
       offers: [
         {
-          offer_id: 'off-h1',
-          auction_id: 'auc-hydrated',
-          property_id: 'prop-1',
+          offer_id: 'off_h1_expensive',
+          auction_id: 'auc_hydrated',
+          property_id: 'prop_clarks',
+          price_paise: 490_000,
+          room_tier: 'SUITE' as const,
+        },
+        {
+          offer_id: 'off_h1_cheaper_counter',
+          auction_id: 'auc_hydrated',
+          property_id: 'prop_clarks', // Same property!
+          price_paise: 470_000,
+          room_tier: 'SUITE' as const,
+        },
+        {
+          offer_id: 'off_h2',
+          auction_id: 'auc_hydrated',
+          property_id: 'prop_radisson',
           price_paise: 480_000,
           room_tier: 'SUITE' as const,
         },
@@ -208,17 +293,22 @@ describe('useAuctionStore', () => {
 
     const state = useAuctionStore.getState();
     expect(state.activeAuction).not.toBeNull();
-    expect(state.activeAuction?.auction_id).toBe('auc-hydrated');
+    expect(state.activeAuction?.auction_id).toBe('auc_hydrated');
     expect(state.activeAuction?.gross_bid_paise).toBe(500_000);
-    expect(state.offers.length).toBe(1);
-    expect(state.offers[0]!.offer_gross_paise).toBe(480_000);
+    // 3 offers in snapshot became 2 unique properties
+    expect(state.offers.length).toBe(2);
+    // Clarks kept the cheaper ₹4,700 counter-offer
+    expect(state.offers[0]!.property_id).toBe('prop_clarks');
+    expect(state.offers[0]!.offer_gross_paise).toBe(470_000);
+    expect(state.offers[1]!.property_id).toBe('prop_radisson');
+    expect(state.offers[1]!.offer_gross_paise).toBe(480_000);
     expect(state.lastHydratedAtMs).toBeTypeOf('number');
   });
 
   it('calculates remaining TTL anchored to nowServerMs()', () => {
     const now = nowServerMs();
     useAuctionStore.getState().startAuction({
-      auction_id: 'auc-ttl',
+      auction_id: 'auc_ttl',
       room_tier: 'DELUXE',
       gross_bid_paise: 220_000 as Paise,
       business_date: '2026-11-01',
@@ -226,14 +316,14 @@ describe('useAuctionStore', () => {
       guest_distance_m: 300,
     });
 
-    const remaining = useAuctionStore.getState().getRemainingTtlMs();
+    const remaining = useAuctionStore.getState().getRemainingAuctionTtlMs();
     expect(remaining).toBeGreaterThan(25_000);
     expect(remaining).toBeLessThanOrEqual(30_000);
     expect(useAuctionStore.getState().isAuctionExpired()).toBe(false);
 
     // Fast forward server clock
     syncServerClock(Date.now() + 35_000);
-    expect(useAuctionStore.getState().getRemainingTtlMs()).toBe(0);
+    expect(useAuctionStore.getState().getRemainingAuctionTtlMs()).toBe(0);
     expect(useAuctionStore.getState().isAuctionExpired()).toBe(true);
   });
 });

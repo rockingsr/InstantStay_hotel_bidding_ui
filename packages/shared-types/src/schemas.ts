@@ -19,6 +19,9 @@ export const GstinSchema = z
     'Invalid 15-character Indian GSTIN'
   );
 
+// Entity Identifier Schema (supports canonical RFC 4122 UUIDs and backend prefixed IDs e.g. auc_*, off_*, bk_*)
+export const EntityIdSchema = z.string().min(1).max(64);
+
 // --- WebSocket Client-to-Server Outbound Frames ---
 export const WsClientFrameSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('AUTH'), token: z.string().min(16) }),
@@ -46,7 +49,7 @@ export const WsServerFrameSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('BID_RECEIVED'),
     payload: z.object({
-      auction_id: z.string().uuid(),
+      auction_id: EntityIdSchema,
       room_tier: RoomTierSchema,
       gross_bid_paise: PaiseBidSchema,
       business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -57,10 +60,10 @@ export const WsServerFrameSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('AUCTION_OFFER_RECEIVED'),
     payload: z.object({
-      offer_id: z.string().uuid(),
-      auction_id: z.string().uuid(),
-      property_id: z.string(),
-      property_name: z.string(),
+      offer_id: EntityIdSchema,
+      auction_id: EntityIdSchema,
+      property_id: z.string().min(1),
+      property_name: z.string().min(1),
       star_rating: z.number().int().min(1).max(5),
       room_tier: RoomTierSchema,
       offer_gross_paise: PaiseBidSchema,
@@ -74,9 +77,9 @@ export const WsServerFrameSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('PAYMENT_CAPTURED'),
     payload: z.object({
-      booking_id: z.string().uuid(),
-      auction_id: z.string().uuid(),
-      property_id: z.string(),
+      booking_id: EntityIdSchema,
+      auction_id: EntityIdSchema,
+      property_id: z.string().min(1),
       allocated_room_type: RoomTierSchema,
       gross_paise: PaiseBidSchema,
       business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -86,8 +89,8 @@ export const WsServerFrameSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('REFUND_PENDING'),
     payload: z.object({
-      booking_id: z.string().uuid(),
-      payment_order_id: z.string(),
+      booking_id: EntityIdSchema,
+      payment_order_id: z.string().min(1),
       reason: z.string(),
       refund_amount_paise: PaiseBidSchema,
     }),
@@ -95,7 +98,7 @@ export const WsServerFrameSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ZONE_STATUS_CHANGED'),
     payload: z.object({
-      zone_id: z.string(),
+      zone_id: z.string().min(1),
       scope: z.enum(['PROPERTY', 'CITY_ZONE', 'GLOBAL']),
       is_halted: z.boolean(),
       reason: z.string().optional(),

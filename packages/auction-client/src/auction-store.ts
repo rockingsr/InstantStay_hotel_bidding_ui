@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import type { Paise } from '@instay/shared-types/financials';
 import type { RoomTier } from '@instay/shared-types/schemas';
+import { WsServerFrameSchema } from '@instay/shared-types/schemas';
 import { nowServerMs } from '@instay/shared-types/business-date';
 
 export type AuctionStatus =
@@ -32,7 +33,8 @@ export interface ActiveAuction {
   room_tier: RoomTier;
   gross_bid_paise: Paise;
   business_date: string;
-  expires_at_epoch_ms: number;
+  expires_at_epoch_ms: number; // 60s Bidding countdown
+  payment_hold_expires_at_epoch_ms?: number; // 180s Escrow checkout hold
   guest_distance_m: number;
   status: AuctionStatus;
   created_at_epoch_ms: number;
@@ -86,6 +88,8 @@ export interface ActiveAuctionSnapshot {
     business_date: string;
     expires_at?: number;
     expires_at_epoch_ms?: number;
+    payment_hold_expires_at?: number;
+    payment_hold_expires_at_epoch_ms?: number;
     guest_distance_m?: number;
     status?: AuctionStatus;
     booking_id?: string;
@@ -120,7 +124,7 @@ export interface AuctionStoreState {
   setActiveAuction: (auction: ActiveAuction | null) => void;
   startAuction: (auction: Omit<ActiveAuction, 'status' | 'created_at_epoch_ms'>) => void;
   addOffer: (offer: AuctionOffer) => void;
-  acceptOffer: (auctionId: string, offerId: string) => void;
+  acceptOffer: (auctionId: string, offerId: string, paymentHoldExpiresAtEpochMs?: number) => void;
   cancelAuction: (auctionId: string) => void;
   clearActiveAuction: () => void;
 
@@ -131,11 +135,14 @@ export interface AuctionStoreState {
   setZoneHaltStatus: (zoneId: string, info: ZoneHaltInfo) => void;
   setError: (error: string | null) => void;
 
-  handleWebSocketEvent: (event: { type: string; payload?: unknown }) => void;
+  handleWebSocketEvent: (event: unknown) => void;
   hydrateActiveAuctions: (fetcher: () => Promise<ActiveAuctionSnapshot | null>) => Promise<void>;
 
+  getRemainingAuctionTtlMs: (auctionId?: string) => number;
+  getRemainingPaymentHoldTtlMs: (auctionId?: string) => number;
   getRemainingTtlMs: (auctionId?: string) => number;
   isAuctionExpired: (auctionId?: string) => boolean;
+  isPaymentHoldExpired: (auctionId?: string) => boolean;
 }
 
 export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
@@ -163,7 +170,10 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
 
   addOffer: (offer) => {
     set((state) => {
-      const filtered = state.offers.filter((o) => o.offer_id !== offer.offer_id);
+      // Upsert semantics: replace previous offer from the same hotel property or with identical offer_id
+      const filtered = state.offers.filter(
+        (o) => o.property_id !== offer.property_id && o.offer_id !== offer.offer_id
+      );
       const sorted = [...filtered, offer].sort((a, b) => a.offer_gross_paise - b.offer_gross_paise);
       const updatedAuction =
         state.activeAuction && state.activeAuction.auction_id === offer.auction_id
@@ -183,7 +193,7 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
     });
   },
 
-  acceptOffer: (auctionId, offerId) => {
+  acceptOffer: (auctionId, offerId, paymentHoldExpiresAtEpochMs) => {
     set((state) => {
       if (state.activeAuction && state.activeAuction.auction_id === auctionId) {
         return {
@@ -191,6 +201,8 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
             ...state.activeAuction,
             status: 'PAYMENT_PENDING',
             accepted_offer_id: offerId,
+            payment_hold_expires_at_epoch_ms:
+              paymentHoldExpiresAtEpochMs ?? nowServerMs() + 180_000,
           },
         };
       }
@@ -242,142 +254,113 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
 
   setError: (error) => set({ error }),
 
-  handleWebSocketEvent: (event) => {
-    if (!event || typeof event.type !== 'string') return;
-
-    if (event.type === 'BID_RECEIVED' && event.payload) {
-      const p = event.payload as {
-        auction_id: string;
-        room_tier: RoomTier;
-        gross_bid_paise: number;
-        business_date: string;
-        expires_at_epoch_ms: number;
-        guest_distance_m?: number;
-      };
-
-      const partnerBid: PartnerBidItem = {
-        auction_id: p.auction_id,
-        room_tier: p.room_tier,
-        gross_bid_paise: p.gross_bid_paise as Paise,
-        business_date: p.business_date,
-        expires_at_epoch_ms: p.expires_at_epoch_ms,
-        guest_distance_m: p.guest_distance_m ?? 0,
-        received_at_epoch_ms: nowServerMs(),
-      };
-
-      set((state) => ({
-        partnerIncomingBids: [
-          partnerBid,
-          ...state.partnerIncomingBids.filter((b) => b.auction_id !== partnerBid.auction_id),
-        ],
-      }));
+  handleWebSocketEvent: (event: unknown) => {
+    const parseResult = WsServerFrameSchema.safeParse(event);
+    if (!parseResult.success) {
+      // Inbound frame validation guard: malformed frames are rejected before mutating store state
       return;
     }
 
-    if (event.type === 'AUCTION_OFFER_RECEIVED' && event.payload) {
-      const p = event.payload as {
-        offer_id: string;
-        auction_id: string;
-        property_id: string;
-        property_name?: string;
-        star_rating?: number;
-        room_tier: RoomTier;
-        offer_gross_paise: number;
-        perks?: PerkType[];
-        distance_m?: number;
-        eta_minutes?: number;
-      };
+    const frame = parseResult.data;
 
-      const offer: AuctionOffer = {
-        offer_id: p.offer_id,
-        auction_id: p.auction_id,
-        property_id: p.property_id,
-        property_name: p.property_name ?? 'Partner Hotel',
-        star_rating: p.star_rating ?? 3,
-        room_tier: p.room_tier,
-        offer_gross_paise: p.offer_gross_paise as Paise,
-        perks: p.perks ?? [],
-        distance_m: p.distance_m ?? 0,
-        eta_minutes: p.eta_minutes ?? 15,
-        received_at_epoch_ms: nowServerMs(),
-      };
+    switch (frame.type) {
+      case 'BID_RECEIVED': {
+        const p = frame.payload;
+        const partnerBid: PartnerBidItem = {
+          auction_id: p.auction_id,
+          room_tier: p.room_tier,
+          gross_bid_paise: p.gross_bid_paise as Paise,
+          business_date: p.business_date,
+          expires_at_epoch_ms: p.expires_at_epoch_ms,
+          guest_distance_m: p.guest_distance_m,
+          received_at_epoch_ms: nowServerMs(),
+        };
 
-      get().addOffer(offer);
-      return;
-    }
+        set((state) => ({
+          partnerIncomingBids: [
+            partnerBid,
+            ...state.partnerIncomingBids.filter((b) => b.auction_id !== partnerBid.auction_id),
+          ],
+        }));
+        break;
+      }
 
-    if (event.type === 'PAYMENT_CAPTURED' && event.payload) {
-      const p = event.payload as {
-        booking_id: string;
-        auction_id: string;
-        property_id: string;
-        allocated_room_type: RoomTier;
-        gross_paise: number;
-        business_date: string;
-        ed25519_keycard_token: string;
-      };
+      case 'AUCTION_OFFER_RECEIVED': {
+        const p = frame.payload;
+        const offer: AuctionOffer = {
+          offer_id: p.offer_id,
+          auction_id: p.auction_id,
+          property_id: p.property_id,
+          property_name: p.property_name,
+          star_rating: p.star_rating,
+          room_tier: p.room_tier,
+          offer_gross_paise: p.offer_gross_paise as Paise,
+          perks: p.perks as PerkType[],
+          distance_m: p.distance_m,
+          eta_minutes: p.eta_minutes,
+          received_at_epoch_ms: nowServerMs(),
+        };
 
-      set((state) => {
-        if (state.activeAuction && state.activeAuction.auction_id === p.auction_id) {
-          return {
-            activeAuction: {
-              ...state.activeAuction,
-              status: 'CAPTURED',
-              booking_id: p.booking_id,
-              ed25519_keycard_token: p.ed25519_keycard_token,
-            },
-          };
-        }
-        return state;
-      });
-      return;
-    }
+        get().addOffer(offer);
+        break;
+      }
 
-    if (event.type === 'REFUND_PENDING' && event.payload) {
-      const p = event.payload as {
-        booking_id: string;
-        payment_order_id: string;
-        reason: string;
-        refund_amount_paise: number;
-      };
-
-      set((state) => {
-        if (state.activeAuction) {
-          return {
-            activeAuction: {
-              ...state.activeAuction,
-              status: 'REFUND_PENDING',
-              refund_details: {
-                payment_order_id: p.payment_order_id,
-                reason: p.reason,
-                refund_amount_paise: p.refund_amount_paise as Paise,
+      case 'PAYMENT_CAPTURED': {
+        const p = frame.payload;
+        set((state) => {
+          if (state.activeAuction && state.activeAuction.auction_id === p.auction_id) {
+            return {
+              activeAuction: {
+                ...state.activeAuction,
+                status: 'CAPTURED',
+                booking_id: p.booking_id,
+                ed25519_keycard_token: p.ed25519_keycard_token,
               },
+            };
+          }
+          return state;
+        });
+        break;
+      }
+
+      case 'REFUND_PENDING': {
+        const p = frame.payload;
+        set((state) => {
+          if (state.activeAuction) {
+            return {
+              activeAuction: {
+                ...state.activeAuction,
+                status: 'REFUND_PENDING',
+                refund_details: {
+                  payment_order_id: p.payment_order_id,
+                  reason: p.reason,
+                  refund_amount_paise: p.refund_amount_paise as Paise,
+                },
+              },
+            };
+          }
+          return state;
+        });
+        break;
+      }
+
+      case 'ZONE_STATUS_CHANGED': {
+        const p = frame.payload;
+        set((state) => ({
+          zoneHaltStatus: {
+            ...state.zoneHaltStatus,
+            [p.zone_id]: {
+              is_halted: p.is_halted,
+              scope: p.scope,
+              reason: p.reason,
             },
-          };
-        }
-        return state;
-      });
-      return;
-    }
-
-    if (event.type === 'ZONE_STATUS_CHANGED' && event.payload) {
-      const p = event.payload as {
-        zone_id: string;
-        scope: 'PROPERTY' | 'CITY_ZONE' | 'GLOBAL';
-        is_halted: boolean;
-        reason?: string;
-      };
-
-      set((state) => ({
-        zoneHaltStatus: {
-          ...state.zoneHaltStatus,
-          [p.zone_id]: {
-            is_halted: Boolean(p.is_halted),
-            scope: p.scope,
-            reason: p.reason,
           },
-        },
-      }));
+        }));
+        break;
+      }
+
+      default:
+        break;
     }
   },
 
@@ -396,14 +379,19 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
       }
 
       const rawAuction = snapshot.auction;
-      // Handle both epoch ms and epoch seconds from backend
+      const normalizeTs = (ts?: number): number | undefined => {
+        if (typeof ts !== 'number') return undefined;
+        return ts < 10_000_000_000 ? ts * 1000 : ts;
+      };
+
       const expiresEpochMs =
         rawAuction.expires_at_epoch_ms ??
-        (rawAuction.expires_at
-          ? rawAuction.expires_at < 10_000_000_000
-            ? rawAuction.expires_at * 1000
-            : rawAuction.expires_at
-          : nowServerMs() + 60_000);
+        normalizeTs(rawAuction.expires_at) ??
+        nowServerMs() + 60_000;
+
+      const paymentHoldExpiresEpochMs =
+        rawAuction.payment_hold_expires_at_epoch_ms ??
+        normalizeTs(rawAuction.payment_hold_expires_at);
 
       const parsedAuction: ActiveAuction = {
         auction_id: rawAuction.auction_id,
@@ -411,6 +399,7 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
         gross_bid_paise: (rawAuction.gross_bid_paise ?? rawAuction.bid_amount_paise ?? 0) as Paise,
         business_date: rawAuction.business_date,
         expires_at_epoch_ms: expiresEpochMs,
+        payment_hold_expires_at_epoch_ms: paymentHoldExpiresEpochMs,
         guest_distance_m: rawAuction.guest_distance_m ?? 0,
         status: rawAuction.status ?? 'BROADCASTING',
         created_at_epoch_ms: nowServerMs(),
@@ -418,19 +407,32 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
         ed25519_keycard_token: rawAuction.ed25519_keycard_token,
       };
 
-      const parsedOffers: AuctionOffer[] = (snapshot.offers ?? []).map((o) => ({
-        offer_id: o.offer_id,
-        auction_id: o.auction_id,
-        property_id: o.property_id,
-        property_name: o.property_name ?? 'Partner Hotel',
-        star_rating: o.star_rating ?? 3,
-        room_tier: o.room_tier,
-        offer_gross_paise: (o.offer_gross_paise ?? o.price_paise ?? 0) as Paise,
-        perks: o.perks ?? [],
-        distance_m: o.distance_m ?? 0,
-        eta_minutes: o.eta_minutes ?? 15,
-        received_at_epoch_ms: nowServerMs(),
-      })).sort((a, b) => a.offer_gross_paise - b.offer_gross_paise);
+      // Deduplicate snapshot offers by property_id (keep lowest tariff per hotel property)
+      const offerMap = new Map<string, AuctionOffer>();
+      for (const o of snapshot.offers ?? []) {
+        const offer: AuctionOffer = {
+          offer_id: o.offer_id,
+          auction_id: o.auction_id,
+          property_id: o.property_id,
+          property_name: o.property_name ?? 'Partner Hotel',
+          star_rating: o.star_rating ?? 3,
+          room_tier: o.room_tier,
+          offer_gross_paise: (o.offer_gross_paise ?? o.price_paise ?? 0) as Paise,
+          perks: o.perks ?? [],
+          distance_m: o.distance_m ?? 0,
+          eta_minutes: o.eta_minutes ?? 15,
+          received_at_epoch_ms: nowServerMs(),
+        };
+
+        const existing = offerMap.get(offer.property_id);
+        if (!existing || offer.offer_gross_paise < existing.offer_gross_paise) {
+          offerMap.set(offer.property_id, offer);
+        }
+      }
+
+      const parsedOffers = Array.from(offerMap.values()).sort(
+        (a, b) => a.offer_gross_paise - b.offer_gross_paise
+      );
 
       set({
         activeAuction: parsedAuction,
@@ -446,20 +448,51 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
     }
   },
 
-  getRemainingTtlMs: (auctionId) => {
+  getRemainingAuctionTtlMs: (auctionId) => {
     const state = get();
-    const targetAuction = auctionId
+    const target = auctionId
       ? state.activeAuction?.auction_id === auctionId
         ? state.activeAuction
         : state.partnerIncomingBids.find((b) => b.auction_id === auctionId)
       : state.activeAuction;
 
-    if (!targetAuction) return 0;
-    const remaining = targetAuction.expires_at_epoch_ms - nowServerMs();
+    if (!target) return 0;
+    const remaining = target.expires_at_epoch_ms - nowServerMs();
     return remaining > 0 ? remaining : 0;
   },
 
+  getRemainingPaymentHoldTtlMs: (auctionId) => {
+    const state = get();
+    const target = auctionId
+      ? state.activeAuction?.auction_id === auctionId
+        ? state.activeAuction
+        : null
+      : state.activeAuction;
+
+    if (!target || typeof target.payment_hold_expires_at_epoch_ms !== 'number') return 0;
+    const remaining = target.payment_hold_expires_at_epoch_ms - nowServerMs();
+    return remaining > 0 ? remaining : 0;
+  },
+
+  getRemainingTtlMs: (auctionId) => {
+    const state = get();
+    const target = auctionId
+      ? state.activeAuction?.auction_id === auctionId
+        ? state.activeAuction
+        : null
+      : state.activeAuction;
+
+    if (target?.status === 'PAYMENT_PENDING') {
+      return get().getRemainingPaymentHoldTtlMs(auctionId);
+    }
+    return get().getRemainingAuctionTtlMs(auctionId);
+  },
+
   isAuctionExpired: (auctionId) => {
-    return get().getRemainingTtlMs(auctionId) <= 0;
+    return get().getRemainingAuctionTtlMs(auctionId) <= 0;
+  },
+
+  isPaymentHoldExpired: (auctionId) => {
+    return get().getRemainingPaymentHoldTtlMs(auctionId) <= 0;
   },
 }));
