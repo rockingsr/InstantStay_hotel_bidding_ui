@@ -1,5 +1,6 @@
 // packages/auction-client/src/auction-store.ts
 import { create } from 'zustand';
+import type { StoreApi } from 'zustand/vanilla';
 import type { Paise } from '@instay/shared-types/financials';
 import type { RoomTier } from '@instay/shared-types/schemas';
 import { WsServerFrameSchema } from '@instay/shared-types/schemas';
@@ -125,6 +126,8 @@ export interface AuctionStoreState {
   startAuction: (auction: Omit<ActiveAuction, 'status' | 'created_at_epoch_ms'>) => void;
   addOffer: (offer: AuctionOffer) => void;
   acceptOffer: (auctionId: string, offerId: string, paymentHoldExpiresAtEpochMs?: number) => void;
+  confirmPayment: (bookingId: string, ed25519KeycardToken: string) => void;
+  markRefundPending: (bookingId: string, reason: string, refundAmountPaise?: number) => void;
   cancelAuction: (auctionId: string) => void;
   clearActiveAuction: () => void;
 
@@ -137,6 +140,17 @@ export interface AuctionStoreState {
 
   handleWebSocketEvent: (event: unknown) => void;
   hydrateActiveAuctions: (fetcher: () => Promise<ActiveAuctionSnapshot | null>) => Promise<void>;
+  upsertAuction: (auction: {
+    auction_id: string;
+    room_tier: RoomTier;
+    gross_bid_paise: Paise | number;
+    business_date: string;
+    expires_at_epoch_ms: number;
+    status?: AuctionStatus | 'OPEN';
+    offers?: AuctionOffer[];
+    guest_distance_m?: number;
+  }) => void;
+  isZoneHalted: (zoneId: string) => boolean;
 
   getRemainingAuctionTtlMs: (auctionId?: string) => number;
   getRemainingPaymentHoldTtlMs: (auctionId?: string) => number;
@@ -144,6 +158,8 @@ export interface AuctionStoreState {
   isAuctionExpired: (auctionId?: string) => boolean;
   isPaymentHoldExpired: (auctionId?: string) => boolean;
 }
+
+export type AuctionStoreApi = StoreApi<AuctionStoreState>;
 
 export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
   activeAuction: null,
@@ -166,6 +182,22 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
       created_at_epoch_ms: nowServerMs(),
     };
     set({ activeAuction, offers: [] });
+  },
+
+  upsertAuction: (auction) => {
+    set((state) => ({
+      activeAuction: {
+        auction_id: auction.auction_id,
+        room_tier: auction.room_tier,
+        gross_bid_paise: auction.gross_bid_paise as Paise,
+        business_date: auction.business_date,
+        expires_at_epoch_ms: auction.expires_at_epoch_ms,
+        guest_distance_m: auction.guest_distance_m ?? 0,
+        status: (auction.status === 'OPEN' ? 'BROADCASTING' : auction.status) ?? 'BROADCASTING',
+        created_at_epoch_ms: nowServerMs(),
+      },
+      offers: auction.offers ?? state.offers,
+    }));
   },
 
   addOffer: (offer) => {
@@ -203,6 +235,42 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
             accepted_offer_id: offerId,
             payment_hold_expires_at_epoch_ms:
               paymentHoldExpiresAtEpochMs ?? nowServerMs() + 180_000,
+          },
+        };
+      }
+      return state;
+    });
+  },
+
+  confirmPayment: (bookingId, ed25519KeycardToken) => {
+    set((state) => {
+      if (state.activeAuction) {
+        return {
+          activeAuction: {
+            ...state.activeAuction,
+            status: 'CAPTURED',
+            booking_id: bookingId,
+            ed25519_keycard_token: ed25519KeycardToken,
+          },
+        };
+      }
+      return state;
+    });
+  },
+
+  markRefundPending: (bookingId, reason, refundAmountPaise) => {
+    set((state) => {
+      if (state.activeAuction) {
+        return {
+          activeAuction: {
+            ...state.activeAuction,
+            status: 'REFUND_PENDING',
+            booking_id: bookingId,
+            refund_details: {
+              payment_order_id: '',
+              reason,
+              refund_amount_paise: (refundAmountPaise ?? state.activeAuction.gross_bid_paise) as Paise,
+            },
           },
         };
       }
@@ -308,7 +376,12 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
       case 'PAYMENT_CAPTURED': {
         const p = frame.payload;
         set((state) => {
-          if (state.activeAuction && state.activeAuction.auction_id === p.auction_id) {
+          if (
+            state.activeAuction &&
+            (state.activeAuction.auction_id === p.auction_id ||
+              !p.auction_id ||
+              (p.booking_id && p.booking_id === state.activeAuction.booking_id))
+          ) {
             return {
               activeAuction: {
                 ...state.activeAuction,
@@ -326,11 +399,15 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
       case 'REFUND_PENDING': {
         const p = frame.payload;
         set((state) => {
-          if (state.activeAuction) {
+          if (
+            state.activeAuction &&
+            (!state.activeAuction.booking_id || state.activeAuction.booking_id === p.booking_id)
+          ) {
             return {
               activeAuction: {
                 ...state.activeAuction,
                 status: 'REFUND_PENDING',
+                booking_id: p.booking_id,
                 refund_details: {
                   payment_order_id: p.payment_order_id,
                   reason: p.reason,
@@ -494,5 +571,10 @@ export const useAuctionStore = create<AuctionStoreState>((set, get) => ({
 
   isPaymentHoldExpired: (auctionId) => {
     return get().getRemainingPaymentHoldTtlMs(auctionId) <= 0;
+  },
+
+  isZoneHalted: (zoneId) => {
+    const info = get().zoneHaltStatus[zoneId];
+    return !!(info && info.is_halted);
   },
 }));

@@ -2,13 +2,26 @@
   "name": "@instay/guest-web",
   "version": "6.1.0",
   "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
-    "build": "echo 'Stub: guest-web build'",
-    "typecheck": "echo 'Stub: guest-web typecheck'",
-    "test": "echo 'Stub: guest-web test'",
-    "lint": "echo 'Stub: guest-web lint'"
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@instay/shared-types": "workspace:*"
+    "@instay/shared-types": "workspace:*",
+    "@instay/auction-client": "workspace:*",
+    "@instay/ui-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.2"
   }
 }

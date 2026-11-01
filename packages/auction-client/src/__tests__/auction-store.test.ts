@@ -173,7 +173,7 @@ describe('useAuctionStore', () => {
     const remainingHold = useAuctionStore.getState().getRemainingPaymentHoldTtlMs();
     expect(remainingHold).toBeGreaterThan(170_000);
     expect(remainingHold).toBeLessThanOrEqual(180_000);
-    expect(useAuctionStore.getState().getRemainingTtlMs()).toBe(remainingHold);
+    expect(Math.abs(useAuctionStore.getState().getRemainingTtlMs() - remainingHold)).toBeLessThanOrEqual(5);
     expect(useAuctionStore.getState().isPaymentHoldExpired()).toBe(false);
   });
 

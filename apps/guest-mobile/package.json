@@ -2,13 +2,26 @@
   "name": "@instay/guest-mobile",
   "version": "6.1.0",
   "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
-    "build": "echo 'Stub: guest-mobile build'",
-    "typecheck": "echo 'Stub: guest-mobile typecheck'",
-    "test": "echo 'Stub: guest-mobile test'",
-    "lint": "echo 'Stub: guest-mobile lint'"
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@instay/shared-types": "workspace:*"
+    "@instay/shared-types": "workspace:*",
+    "@instay/auction-client": "workspace:*",
+    "@instay/ui-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.2"
   }
 }
