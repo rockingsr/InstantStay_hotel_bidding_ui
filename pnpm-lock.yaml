@@ -73,15 +73,53 @@ importers:
 
   apps/partner-kiosk:
     dependencies:
+      '@instay/auction-client':
+        specifier: workspace:*
+        version: link:../../packages/auction-client
       '@instay/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@instay/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+    devDependencies:
+      '@types/node':
+        specifier: ^20.14.10
+        version: 20.19.43
+      tweetnacl:
+        specifier: ^1.0.3
+        version: 1.0.3
+      tweetnacl-util:
+        specifier: ^0.15.1
+        version: 0.15.1
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.2
+        version: 2.1.9(@types/node@20.19.43)
 
   apps/partner-web:
     dependencies:
+      '@instay/auction-client':
+        specifier: workspace:*
+        version: link:../../packages/auction-client
       '@instay/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@instay/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+    devDependencies:
+      '@types/node':
+        specifier: ^20.14.10
+        version: 20.19.43
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.2
+        version: 2.1.9(@types/node@20.19.43)
 
   packages/auction-client:
     dependencies:
