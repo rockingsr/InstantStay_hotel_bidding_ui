@@ -10,7 +10,8 @@
     "./financials": "./src/financials.ts",
     "./business-date": "./src/business-date.ts",
     "./ed25519-token": "./src/ed25519-token.ts",
-    "./schemas": "./src/schemas.ts"
+    "./schemas": "./src/schemas.ts",
+    "./gstin": "./src/gstin.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

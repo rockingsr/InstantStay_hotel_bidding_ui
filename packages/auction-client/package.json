@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./socket-manager": "./src/socket-manager.ts",
-    "./auction-store": "./src/auction-store.ts"
+    "./auction-store": "./src/auction-store.ts",
+    "./http-client": "./src/http-client.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
