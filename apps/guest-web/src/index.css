@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+:root {
+  --canvas-ivory: #FAF7F2;
+  --surface-paper: #FFFFFF;
+  --surface-linen: #F3EDE3;
+  --surface-sand: #EAE1D4;
+  --border-stone: #E4D9C9;
+  --ink-primary: #1C1917;
+  --ink-secondary: #57534E;
+  --ink-muted: #78716C;
+  --accent-terracotta: #B85032;
+  --accent-terracotta-hover: #9A3F24;
+  --accent-terracotta-soft: #F8EAE4;
+  --status-emerald: #15803D;
+  --status-amber: #B45309;
+  --status-crimson: #B91C1C;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--canvas-ivory);
+    color: var(--ink-primary);
+  }
+
+  h1, h2, .font-editorial {
+    font-family: 'Fraunces', Georgia, serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom warm terracotta range input */
+input[type='range'].instay-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].instay-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #E4D9C9;
+}
+
+input[type='range'].instay-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #B85032;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.2);
+  margin-top: -8px;
+}
+
+input[type='range'].instay-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #E4D9C9;
+}
+
+input[type='range'].instay-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #B85032;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.2);
+}

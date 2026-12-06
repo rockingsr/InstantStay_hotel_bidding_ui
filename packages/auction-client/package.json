@@ -18,7 +18,7 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@instay/shared-types": "workspace:*",
+    "@instay/shared-types": "*",
     "zod": "^3.23.8",
     "zustand": "^5.0.1"
   },

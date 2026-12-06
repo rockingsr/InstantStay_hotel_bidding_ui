@@ -2,21 +2,40 @@
   "name": "instay-monorepo",
   "version": "6.1.0",
   "private": true,
-  "packageManager": "pnpm@9.12.2",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "engines": {
     "node": ">=20.11.0"
   },
   "scripts": {
-    "build": "turbo run build",
-    "test": "turbo run test",
-    "typecheck": "turbo run typecheck",
-    "lint": "turbo run lint",
+    "dev": "npm run dev --workspace=apps/guest-web",
+    "start": "npm run start --workspace=apps/guest-web",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
     "verify:zero-demo": "bash scripts/verify-zero-demo.sh"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
+    "tsx": "^4.23.15",
     "turbo": "^2.1.3",
     "typescript": "^5.6.2",
     "vitest": "^2.1.2"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "lucide-react": "^1.88.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1"
   }
 }

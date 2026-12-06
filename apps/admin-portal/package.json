@@ -15,9 +15,9 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@instay/shared-types": "workspace:*",
-    "@instay/auction-client": "workspace:*",
-    "@instay/ui-kit": "workspace:*"
+    "@instay/shared-types": "*",
+    "@instay/auction-client": "*",
+    "@instay/ui-kit": "*"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",

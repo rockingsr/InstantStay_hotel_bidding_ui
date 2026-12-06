@@ -1,4 +1,28 @@
 // packages/ui-kit/src/tokens.ts
+export const INSTAY_WARM_HOSPITALITY_TOKENS = {
+  colors: {
+    canvasIvory: '#FAF7F2',
+    surfacePaper: '#FFFFFF',
+    surfaceLinen: '#F3EDE3',
+    surfaceSand: '#EAE1D4',
+    borderStone: '#E4D9C9',
+    textPrimary: '#1C1917',
+    textSecondary: '#57534E',
+    textMuted: '#78716C',
+    accentTerracotta: '#B85032',
+    accentTerracottaHover: '#9A3F24',
+    accentTerracottaSoft: '#F8EAE4',
+    statusEmerald: '#15803D',
+    statusAmber: '#B45309',
+    statusCrimson: '#B91C1C',
+  },
+  urgency: {
+    normalEmerald: '#15803D',
+    warningAmber: '#B45309',
+    criticalCrimson: '#B91C1C',
+  },
+} as const;
+
 export const INSTAY_DARK_INDUSTRIAL_TOKENS = {
   colors: {
     canvasObsidian: '#090A0F',

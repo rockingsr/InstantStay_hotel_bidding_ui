@@ -41,11 +41,14 @@ export function verifyGuestArrivalProximity(
 }
 
 /**
- * Estimates road transit ETA in minutes for Bareilly urban corridors
+ * Estimates road transit ETA in minutes for urban hotel corridors
  * using a 1.35x road-winding factor and 24 km/h average city transit speed (400 m/min).
  */
-export function estimateBareillyTransitMinutes(straightLineMeters: number): number {
+export function estimateUrbanTransitMinutes(straightLineMeters: number): number {
   if (straightLineMeters <= 0) return 1;
   const estimatedRoadMeters = Math.round((straightLineMeters * 135) / 100);
   return Math.max(1, Math.ceil(estimatedRoadMeters / 400));
 }
+
+/** @deprecated Use estimateUrbanTransitMinutes for location-agnostic v7.0.0 transit calculations. */
+export const estimateBareillyTransitMinutes = estimateUrbanTransitMinutes;

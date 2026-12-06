@@ -1,0 +1,5 @@
+{
+  "name": "InStay Guest Web",
+  "description": "InStay v6.1 Bareilly UP-25 transit corridor web server, pure-integer GST/TCS/TDS financial engine, desktop UPI escrow session builder, GSTIN validator, and offline Ed25519 Aegis Pass verifier.",
+  "requestFramePermissions": []
+}
