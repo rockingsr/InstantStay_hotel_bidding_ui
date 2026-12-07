@@ -41,6 +41,7 @@ interface PaymentOrder {
   };
   amount?: string | number;
   hold_id?: string;
+  razorpay_key_id?: string;
   gateway_key_id?: string;
   use_razorpay_checkout?: boolean;
   [key: string]: unknown;
@@ -610,6 +611,41 @@ export function useGuestAppLogic() {
     return () => clearInterval(timer);
   }, [guestScreen]);
 
+  const wsContextRef = useRef({
+    bidPrice,
+    paymentOrder,
+    selectedZoneId,
+    userCoords,
+    radiusKm,
+    roomTier,
+    resolveOfferHotel,
+    fetchNearbyDiscovery,
+    notify,
+  });
+  useEffect(() => {
+    wsContextRef.current = {
+      bidPrice,
+      paymentOrder,
+      selectedZoneId,
+      userCoords,
+      radiusKm,
+      roomTier,
+      resolveOfferHotel,
+      fetchNearbyDiscovery,
+      notify,
+    };
+  }, [
+    bidPrice,
+    paymentOrder,
+    selectedZoneId,
+    userCoords,
+    radiusKm,
+    roomTier,
+    resolveOfferHotel,
+    fetchNearbyDiscovery,
+    notify,
+  ]);
+
   // --- 8. Authenticated WebSocket on WS /ws (`instay-v61`) ---
   useEffect(() => {
     if (!guestToken) {
@@ -625,6 +661,7 @@ export function useGuestAppLogic() {
 
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let reconnectAttempts = 0;
     let unmounted = false;
 
     const connectWs = () => {
@@ -634,23 +671,31 @@ export function useGuestAppLogic() {
         ws = createAuthenticatedSocket({
           token: guestToken,
           channel: `guest:${guestId}`,
-          onOpen: () => setWsStatus('connected'),
+          onOpen: () => {
+            reconnectAttempts = 0;
+            setWsStatus('connected');
+          },
           onClose: () => {
             setWsStatus('disconnected');
             if (!unmounted) {
-              reconnectTimer = setTimeout(connectWs, 3000);
+              const delay = Math.min(15000, 3000 * Math.pow(1.5, reconnectAttempts));
+              reconnectAttempts += 1;
+              reconnectTimer = setTimeout(connectWs, delay);
             }
           },
           onError: () => setWsStatus('disconnected'),
           onMessage: (rawMsg: Record<string, unknown>) => {
+            const ctx = wsContextRef.current;
             const eventType = String(rawMsg.event || rawMsg.type || '');
             const data = ((rawMsg.data || rawMsg.payload || rawMsg) as Record<string, unknown>);
 
             if (eventType === 'HOTEL_OFFER_RECEIVED' || eventType === 'OFFER_RECEIVED') {
-              const hotel = resolveOfferHotel(data);
+              const hotel = ctx.resolveOfferHotel(data);
               const offerPrice = Number(
                 data.offered_price ??
-                  (data.offered_price_paise ? Math.round(Number(data.offered_price_paise) / 100) : bidPrice),
+                  (data.offered_price_paise
+                    ? Math.round(Number(data.offered_price_paise) / 100)
+                    : ctx.bidPrice),
               );
               const perksArray = Array.isArray(data.perks)
                 ? data.perks.map(String)
@@ -662,7 +707,10 @@ export function useGuestAppLogic() {
               const newOffer: LiveOffer = {
                 id: String(data.offer_id || `${hotel.id}_${Date.now()}`),
                 hotel,
-                type: String(data.action || data.offer_type || 'ACCEPT').toUpperCase() === 'COUNTER' ? 'counter' : 'instant',
+                type:
+                  String(data.action || data.offer_type || 'ACCEPT').toUpperCase() === 'COUNTER'
+                    ? 'counter'
+                    : 'instant',
                 price: offerPrice,
                 perk: perksArray[0] || null,
                 perks: perksArray,
@@ -672,14 +720,21 @@ export function useGuestAppLogic() {
                 room_tier_id: data.room_tier_id ? String(data.room_tier_id) : undefined,
                 auto_upgraded: autoUpgraded,
                 is_complimentary_upgrade: autoUpgraded,
-                allocated_room_type: data.allocated_room_type ? String(data.allocated_room_type) : undefined,
-                requested_room_type: data.requested_room_type ? String(data.requested_room_type) : undefined,
-                distance_km: typeof data.distance_km === 'number' ? data.distance_km : hotel.distance_km,
+                allocated_room_type: data.allocated_room_type
+                  ? String(data.allocated_room_type)
+                  : undefined,
+                requested_room_type: data.requested_room_type
+                  ? String(data.requested_room_type)
+                  : undefined,
+                distance_km:
+                  typeof data.distance_km === 'number' ? data.distance_km : hotel.distance_km,
                 pricing_metadata: data.pricing_metadata,
               };
 
               setLiveOffers((prev) => {
-                if (prev.some((o) => o.hotel.id === newOffer.hotel.id && o.price === newOffer.price)) {
+                if (
+                  prev.some((o) => o.hotel.id === newOffer.hotel.id && o.price === newOffer.price)
+                ) {
                   return prev;
                 }
                 return [newOffer, ...prev];
@@ -691,13 +746,20 @@ export function useGuestAppLogic() {
                 ...(prev || {}),
                 ...data,
                 property_name: String(
-                  data.property_name || paymentOrder?.hotelName || prev?.property_name || 'Verified Partner Hotel',
+                  data.property_name ||
+                    ctx.paymentOrder?.hotelName ||
+                    prev?.property_name ||
+                    'Verified Partner Hotel',
                 ),
                 agreed_price: Number(
                   data.agreed_price ??
-                    (data.agreed_price_paise ? Math.round(Number(data.agreed_price_paise) / 100) : bidPrice),
+                    (data.agreed_price_paise
+                      ? Math.round(Number(data.agreed_price_paise) / 100)
+                      : ctx.bidPrice),
                 ),
-                booking_id: String(data.booking_id || paymentOrder?.booking_id || prev?.booking_id || ''),
+                booking_id: String(
+                  data.booking_id || ctx.paymentOrder?.booking_id || prev?.booking_id || '',
+                ),
               }));
               setPaymentModalOpen(false);
               setIsProcessingPayment(false);
@@ -707,29 +769,48 @@ export function useGuestAppLogic() {
               setConfirmedBooking((prev) => ({
                 ...(prev || {}),
                 ...data,
-                property_name: String(data.new_property_name || data.property_name || prev?.property_name || 'Relocated Partner Hotel'),
+                property_name: String(
+                  data.new_property_name ||
+                    data.property_name ||
+                    prev?.property_name ||
+                    'Relocated Partner Hotel',
+                ),
                 relocated_from: prev?.property_name,
               }));
-              notify(
-                `Your stay was upgraded & relocated to ${String(data.new_property_name || 'a partner hotel')} at no extra cost.`,
+              ctx.notify(
+                `Your stay was upgraded & relocated to ${String(
+                  data.new_property_name || 'a partner hotel',
+                )} at no extra cost.`,
                 'info',
               );
             } else if (eventType === 'CHECKIN_RELEASED') {
               triggerHaptic('success');
               setConfirmedBooking((prev) => ({ ...(prev || {}), ...data }));
               setIsCheckedIn(true);
-            } else if (eventType === 'ZONE_STATUS_CHANGED' || eventType === 'EMERGENCY_CIRCUIT_BREAKER') {
+            } else if (
+              eventType === 'ZONE_STATUS_CHANGED' ||
+              eventType === 'EMERGENCY_CIRCUIT_BREAKER'
+            ) {
               const affectedZone = String(data.zone_id || data.target_id || '');
-              const isActive = eventType === 'EMERGENCY_CIRCUIT_BREAKER' ? false : Boolean(data.is_active);
-              if (!affectedZone || affectedZone === selectedZoneId) {
+              const isActive =
+                eventType === 'EMERGENCY_CIRCUIT_BREAKER' ? false : Boolean(data.is_active);
+              if (!affectedZone || affectedZone === ctx.selectedZoneId) {
                 if (!isActive) {
                   setMarketActive(false);
                   setZoneLockoutReason(
-                    String(data.reason || 'Live bidding in this market is temporarily paused by Operations.'),
+                    String(
+                      data.reason ||
+                        'Live bidding in this market is temporarily paused by Operations.',
+                    ),
                   );
                 } else {
                   setZoneLockoutReason(null);
-                  fetchNearbyDiscovery(userCoords.lat, userCoords.lng, radiusKm, roomTier);
+                  ctx.fetchNearbyDiscovery(
+                    ctx.userCoords.lat,
+                    ctx.userCoords.lng,
+                    ctx.radiusKm,
+                    ctx.roomTier,
+                  );
                 }
               }
             }
@@ -746,19 +827,7 @@ export function useGuestAppLogic() {
       if (ws) ws.close();
       if (reconnectTimer) clearTimeout(reconnectTimer);
     };
-  }, [
-    guestToken,
-    bidPrice,
-    paymentOrder,
-    selectedZoneId,
-    userCoords.lat,
-    userCoords.lng,
-    radiusKm,
-    roomTier,
-    resolveOfferHotel,
-    fetchNearbyDiscovery,
-    notify,
-  ]);
+  }, [guestToken]);
 
   // --- Handlers ---
   const handleTriggerInstall = async () => {
@@ -1032,6 +1101,48 @@ export function useGuestAppLogic() {
     setIsProcessingPayment(true);
     setPaymentError(null);
     try {
+      // 1. When RAZORPAY_CHECKOUT_ENABLED=false (pilot local/test escrow mode), confirm via /api/v1/payments/verify first
+      if (!useRazorpayCheckout) {
+        const orderId = String(
+          paymentOrder?.payment_order_id || paymentOrder?.order_id || `order_pilot_${idToPoll}`,
+        );
+        const amountPaise = Number(
+          paymentOrder?.gross_amount_paise ??
+            paymentOrder?.amount_paise ??
+            Math.round((lockedDeal?.price || bidPrice) * 100),
+        );
+        try {
+          const verifyRes = await fetch(`${API_BASE}/api/v1/payments/verify`, {
+            method: 'POST',
+            headers: buildApiHeaders(guestToken),
+            body: JSON.stringify({
+              booking_id: idToPoll,
+              razorpay_order_id: orderId,
+              razorpay_payment_id: `pay_pilot_${Date.now()}`,
+              razorpay_signature: 'pilot_local_escrow_signature',
+              amount_paise: amountPaise,
+            }),
+          });
+          if (verifyRes.ok) {
+            const verifyData = (await verifyRes.json()) as Record<string, unknown>;
+            const verifyStatus = String(verifyData.status || '').toUpperCase();
+            if (
+              verifyStatus === 'CONFIRMED' ||
+              verifyStatus === 'ALREADY_CONFIRMED' ||
+              verifyStatus === 'PAYMENT_CONFIRMED' ||
+              verifyStatus === 'COMMITTED' ||
+              Boolean(verifyData.booking_id)
+            ) {
+              await handlePaymentComplete({ ...verifyData, booking_id: verifyData.booking_id || idToPoll });
+              return;
+            }
+          }
+        } catch {
+          // Fall through to booking status check
+        }
+      }
+
+      // 2. Check booking status directly
       const res = await fetch(`${API_BASE}/api/v1/bookings/${encodeURIComponent(idToPoll)}/status`, {
         headers: buildApiHeaders(guestToken),
       });

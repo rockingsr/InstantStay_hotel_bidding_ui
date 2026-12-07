@@ -141,8 +141,17 @@ export default function LaunchHub({ onNavigate }: LaunchHubProps) {
               </div>
             </div>
 
-            <div className="mt-5 pt-4 border-t border-[#E7E0D5] flex items-center justify-between">
-              <span className="text-xs text-[#57534E] font-mono">Route: /guest</span>
+            <div className="mt-5 pt-4 border-t border-[#E7E0D5] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('instay_guest_browse', '1');
+                  handleNavigate('guest');
+                }}
+                className="py-2.5 px-3 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7E0D5] text-[#1C1917] font-semibold text-xs transition"
+              >
+                Preview Mobile UI
+              </button>
               <button
                 onClick={() => handleNavigate('guest')}
                 className="py-2.5 px-4 rounded-xl bg-[#C25E3A] hover:bg-[#A64B2A] text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition"

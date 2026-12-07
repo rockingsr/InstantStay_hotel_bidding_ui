@@ -250,6 +250,19 @@ export default function GuestLogin({
               A 6-digit verification code will be sent via WhatsApp &amp; SMS.
             </p>
           )}
+
+          <div className="pt-3 border-t border-[#E7E0D5]">
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.setItem('instay_guest_browse', '1');
+                navigate('/guest');
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7E0D5] text-[#1C1917] font-semibold text-xs transition flex items-center justify-center gap-1.5"
+            >
+              <span>Explore Live Map &amp; Hotels First (No Login Needed to Browse)</span>
+            </button>
+          </div>
         </div>
 
         <div className="text-center text-[11px] text-[#78716C]">

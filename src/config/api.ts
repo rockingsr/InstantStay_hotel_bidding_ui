@@ -1,28 +1,106 @@
-// src/config/api.ts — Central API & WebSocket configuration (InStay Core Engine v7.1)
+// src/config/api.ts — Central API & WebSocket configuration (InStay Core Engine v7.1 Pilot)
+
+const DEFAULT_CLOUD_RUN_API =
+  'https://instay-core-engine-572368392124.asia-south1.run.app';
 
 const rawApiBase = (
   import.meta.env.VITE_API_BASE_URL ||
-  'https://api.instay.in'
-).replace(/\/+$/, '');
+  import.meta.env.VITE_API_URL ||
+  DEFAULT_CLOUD_RUN_API
+)
+  .trim()
+  .replace(/\/+$/, '');
 
 export const API_BASE: string = rawApiBase;
 
 function deriveWsBase(apiBase: string): string {
+  const isHttpsPage =
+    typeof window !== 'undefined' && window.location?.protocol === 'https:';
+
   if (/^https:\/\//i.test(apiBase)) {
     return apiBase.replace(/^https:\/\//i, 'wss://');
   }
   if (/^http:\/\//i.test(apiBase)) {
+    // Prevent mixed-content ws:// block when frontend is served over HTTPS (Cloudflare Pages)
+    const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(apiBase);
+    if (isHttpsPage && !isLocalhost) {
+      return apiBase.replace(/^http:\/\//i, 'wss://');
+    }
     return apiBase.replace(/^http:\/\//i, 'ws://');
   }
   return `wss://${apiBase.replace(/^\/+/, '')}`;
 }
 
-export const WS_BASE: string = (
+function normalizeWsBase(rawWs: string): string {
+  let cleaned = rawWs.trim().replace(/\/+$/, '');
+  // If user configured VITE_WS_URL ending in /ws, strip trailing /ws so `${WS_BASE}/ws` is always valid
+  if (cleaned.endsWith('/ws')) {
+    cleaned = cleaned.slice(0, -3);
+  }
+  const isHttpsPage =
+    typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  const isLocalhost = /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleaned);
+  if (isHttpsPage && /^ws:\/\//i.test(cleaned) && !isLocalhost) {
+    cleaned = cleaned.replace(/^ws:\/\//i, 'wss://');
+  }
+  return cleaned;
+}
+
+export const WS_BASE: string = normalizeWsBase(
   import.meta.env.VITE_WS_BASE_URL ||
-  deriveWsBase(API_BASE)
-).replace(/\/+$/, '');
+    import.meta.env.VITE_WS_URL ||
+    deriveWsBase(API_BASE),
+);
 
 export const APP_VERSION = '7.1.0';
+
+export type PortalIsolationMode = 'guest' | 'partner' | 'admin' | 'multi';
+
+/**
+ * Determines whether the app is running as a single isolated production portal
+ * ('guest', 'partner', or 'admin') or the developer multi-portal Launch Hub ('multi').
+ *
+ * Isolation triggers automatically via:
+ * 1. Vite build mode (`npm run build:guest`, `build:partner`, `build:admin`) or `VITE_PORTAL_MODE`
+ * 2. Production subdomain (`guest.instay.in`, `partner.instay.in`, `admin.instay.in`)
+ * 3. URL query override (`?portal=guest|partner|admin` or `?portal=multi` to reset)
+ */
+export function getPortalIsolationMode(): PortalIsolationMode {
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const queryPortal = params.get('portal')?.toLowerCase();
+      if (queryPortal === 'guest' || queryPortal === 'partner' || queryPortal === 'admin') {
+        sessionStorage.setItem('instay_portal_lock', queryPortal);
+        return queryPortal;
+      }
+      if (queryPortal === 'multi' || queryPortal === 'hub') {
+        sessionStorage.removeItem('instay_portal_lock');
+        return 'multi';
+      }
+      const locked = sessionStorage.getItem('instay_portal_lock');
+      if (locked === 'guest' || locked === 'partner' || locked === 'admin') {
+        return locked;
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+
+    const host = (window.location.hostname || '').toLowerCase();
+    if (host.startsWith('guest.') || host.startsWith('m.')) return 'guest';
+    if (host.startsWith('partner.') || host.startsWith('desk.')) return 'partner';
+    if (host.startsWith('admin.') || host.startsWith('ops.')) return 'admin';
+  }
+
+  const envMode = String(
+    import.meta.env.VITE_PORTAL_MODE || import.meta.env.MODE || '',
+  ).toLowerCase();
+  if (envMode === 'guest' || envMode === 'partner' || envMode === 'admin') {
+    return envMode;
+  }
+
+  return 'multi';
+}
 
 export function buildApiHeaders(
   token?: string | null,

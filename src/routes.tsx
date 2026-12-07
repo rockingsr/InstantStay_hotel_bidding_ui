@@ -1,8 +1,9 @@
-// routes.tsx — React Router v7 route definitions for all InStay portals
+// routes.tsx — React Router v7 route definitions with Standalone Production Portal Isolation
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, useRoutes, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useAuth } from './hooks/useAuth';
+import { getPortalIsolationMode } from './config/api';
 
 // Lazy-load each portal to prevent monolithic bundle leaks
 const GuestApp = lazy(() => import('./components/GuestApp'));
@@ -51,75 +52,81 @@ function HubRoute() {
   );
 }
 
-function GuestLoginRoute() {
+function GuestLoginRoute({ isolated }: { isolated?: boolean }) {
   const navigate = useNavigate();
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
-      <GuestLogin onBackToHub={() => navigate('/hub')} />
+      <GuestLogin onBackToHub={isolated ? undefined : () => navigate('/hub')} />
     </Suspense>
   );
 }
 
-function PartnerLoginRoute() {
+function PartnerLoginRoute({ isolated }: { isolated?: boolean }) {
   const navigate = useNavigate();
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
-      <PartnerLogin onBackToHub={() => navigate('/hub')} />
+      <PartnerLogin onBackToHub={isolated ? undefined : () => navigate('/hub')} />
     </Suspense>
   );
 }
 
-function AdminLoginRoute() {
+function AdminLoginRoute({ isolated }: { isolated?: boolean }) {
   const navigate = useNavigate();
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
-      <AdminLogin onBackToHub={() => navigate('/hub')} />
+      <AdminLogin onBackToHub={isolated ? undefined : () => navigate('/hub')} />
     </Suspense>
   );
 }
 
-function GuestRoute() {
+function GuestRoute({ isolated }: { isolated?: boolean }) {
   const { guestToken } = useAuth();
   const navigate = useNavigate();
-  if (!guestToken) return <Navigate to="/guest/login" replace />;
+  const isBrowseAllowed =
+    typeof window !== 'undefined' &&
+    sessionStorage.getItem('instay_guest_browse') === '1';
+
+  if (!guestToken && !isBrowseAllowed) {
+    return <Navigate to="/guest/login" replace />;
+  }
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
-      <GuestApp onBackToHub={() => navigate('/hub')} />
+      <GuestApp onBackToHub={isolated ? undefined : () => navigate('/hub')} />
     </Suspense>
   );
 }
 
-function PartnerRoute() {
+function PartnerRoute({ isolated }: { isolated?: boolean }) {
   const { partnerToken, partnerPhone } = useAuth();
   const navigate = useNavigate();
   if (!partnerToken || !partnerPhone) return <Navigate to="/partner/login" replace />;
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
-      <PartnerConsole onBackToHub={() => navigate('/hub')} />
+      <PartnerConsole onBackToHub={isolated ? undefined : () => navigate('/hub')} />
     </Suspense>
   );
 }
 
-function PartnerOnboardingRoute() {
+function PartnerOnboardingRoute({ isolated }: { isolated?: boolean }) {
   const navigate = useNavigate();
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
       <PartnerOnboardingPortal
-        onBackToHub={() => navigate('/hub')}
+        onBackToHub={isolated ? undefined : () => navigate('/hub')}
         onBoardingComplete={() => navigate('/partner')}
       />
     </Suspense>
   );
 }
 
-function AdminRoute() {
+function AdminRoute({ isolated }: { isolated?: boolean }) {
   const { adminToken, logout } = useAuth();
   const navigate = useNavigate();
   if (!adminToken) return <Navigate to="/admin/login" replace />;
   return (
     <Suspense fallback={<PortalLoadingFallback />}>
       <AdminDashboard
-        onBackToHub={() => navigate('/hub')}
+        onBackToHub={isolated ? undefined : () => navigate('/hub')}
         onLogout={() => {
           logout();
           navigate('/admin/login');
@@ -204,36 +211,73 @@ function PartnerMobileSettingsRoute() {
 }
 
 export default function AppRoutes() {
-  return useRoutes([
-    { path: '/', element: <Navigate to="/hub" replace /> },
-    { path: '/hub', element: <HubRoute /> },
+  const portalMode = getPortalIsolationMode();
 
-    // Guest portal
-    { path: '/guest/login', element: <GuestLoginRoute /> },
-    { path: '/guest/home', element: <GuestRoute /> },
-    { path: '/guest/bookings', element: <GuestRoute /> },
-    { path: '/guest/auction', element: <GuestRoute /> },
-    { path: '/guest/enroute', element: <GuestRoute /> },
-    { path: '/guest/hotel/:propertyId', element: <GuestRoute /> },
-    { path: '/guest', element: <GuestRoute /> },
+  const routes =
+    portalMode === 'guest'
+      ? [
+          { path: '/', element: <Navigate to="/guest" replace /> },
+          { path: '/guest/login', element: <GuestLoginRoute isolated /> },
+          { path: '/guest/home', element: <GuestRoute isolated /> },
+          { path: '/guest/bookings', element: <GuestRoute isolated /> },
+          { path: '/guest/auction', element: <GuestRoute isolated /> },
+          { path: '/guest/enroute', element: <GuestRoute isolated /> },
+          { path: '/guest/hotel/:propertyId', element: <GuestRoute isolated /> },
+          { path: '/guest', element: <GuestRoute isolated /> },
+          { path: '*', element: <Navigate to="/guest" replace /> },
+        ]
+      : portalMode === 'partner'
+      ? [
+          { path: '/', element: <Navigate to="/partner" replace /> },
+          { path: '/partner/login', element: <PartnerLoginRoute isolated /> },
+          { path: '/partner/onboard', element: <PartnerOnboardingRoute isolated /> },
+          { path: '/partner', element: <PartnerRoute isolated /> },
+          { path: '/partner-mobile/home', element: <PartnerMobileHomeRoute /> },
+          { path: '/partner-mobile/bookings', element: <PartnerMobileBookingsRoute /> },
+          { path: '/partner-mobile/settings', element: <PartnerMobileSettingsRoute /> },
+          { path: '*', element: <Navigate to="/partner" replace /> },
+        ]
+      : portalMode === 'admin'
+      ? [
+          { path: '/', element: <Navigate to="/admin" replace /> },
+          { path: '/admin/login', element: <AdminLoginRoute isolated /> },
+          { path: '/admin/finance', element: <FinanceRoute /> },
+          { path: '/admin/channels', element: <ChannelManagerRoute /> },
+          { path: '/admin', element: <AdminRoute isolated /> },
+          { path: '*', element: <Navigate to="/admin" replace /> },
+        ]
+      : [
+          { path: '/', element: <Navigate to="/hub" replace /> },
+          { path: '/hub', element: <HubRoute /> },
 
-    // Partner portal
-    { path: '/partner/login', element: <PartnerLoginRoute /> },
-    { path: '/partner/onboard', element: <PartnerOnboardingRoute /> },
-    { path: '/partner', element: <PartnerRoute /> },
+          // Guest portal
+          { path: '/guest/login', element: <GuestLoginRoute /> },
+          { path: '/guest/home', element: <GuestRoute /> },
+          { path: '/guest/bookings', element: <GuestRoute /> },
+          { path: '/guest/auction', element: <GuestRoute /> },
+          { path: '/guest/enroute', element: <GuestRoute /> },
+          { path: '/guest/hotel/:propertyId', element: <GuestRoute /> },
+          { path: '/guest', element: <GuestRoute /> },
 
-    // Partner mobile
-    { path: '/partner-mobile/home', element: <PartnerMobileHomeRoute /> },
-    { path: '/partner-mobile/bookings', element: <PartnerMobileBookingsRoute /> },
-    { path: '/partner-mobile/settings', element: <PartnerMobileSettingsRoute /> },
+          // Partner portal
+          { path: '/partner/login', element: <PartnerLoginRoute /> },
+          { path: '/partner/onboard', element: <PartnerOnboardingRoute /> },
+          { path: '/partner', element: <PartnerRoute /> },
 
-    // Admin portal
-    { path: '/admin/login', element: <AdminLoginRoute /> },
-    { path: '/admin/finance', element: <FinanceRoute /> },
-    { path: '/admin/channels', element: <ChannelManagerRoute /> },
-    { path: '/admin', element: <AdminRoute /> },
+          // Partner mobile
+          { path: '/partner-mobile/home', element: <PartnerMobileHomeRoute /> },
+          { path: '/partner-mobile/bookings', element: <PartnerMobileBookingsRoute /> },
+          { path: '/partner-mobile/settings', element: <PartnerMobileSettingsRoute /> },
 
-    // Catch-all redirect
-    { path: '*', element: <Navigate to="/hub" replace /> },
-  ]);
+          // Admin portal
+          { path: '/admin/login', element: <AdminLoginRoute /> },
+          { path: '/admin/finance', element: <FinanceRoute /> },
+          { path: '/admin/channels', element: <ChannelManagerRoute /> },
+          { path: '/admin', element: <AdminRoute /> },
+
+          // Catch-all redirect
+          { path: '*', element: <Navigate to="/hub" replace /> },
+        ];
+
+  return useRoutes(routes);
 }

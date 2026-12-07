@@ -16,12 +16,12 @@ import {
 
 const RAZORPAY_SDK_URL = 'https://checkout.razorpay.com/v1/checkout.js';
 
-function useRazorpayLoader() {
+function useRazorpayLoader(shouldLoad: boolean) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (loaded || error) return;
+    if (!shouldLoad || loaded || error) return;
     if ((window as unknown as Record<string, unknown>).Razorpay) {
       setLoaded(true);
       return;
@@ -36,7 +36,7 @@ function useRazorpayLoader() {
     return () => {
       script.remove();
     };
-  }, [loaded, error]);
+  }, [shouldLoad, loaded, error]);
 
   return { loaded, error };
 }
@@ -60,6 +60,7 @@ interface PaymentOrder {
   };
   amount?: string | number;
   hold_id?: string;
+  razorpay_key_id?: string;
   gateway_key_id?: string;
   use_razorpay_checkout?: boolean;
   [key: string]: unknown;
@@ -120,7 +121,9 @@ export function PaymentModal({
   guestToken,
   API_BASE,
 }: PaymentModalProps) {
-  const { loaded: razorpayLoaded, error: razorpayLoadError } = useRazorpayLoader();
+  const { loaded: razorpayLoaded, error: razorpayLoadError } = useRazorpayLoader(
+    Boolean(paymentModalOpen && useRazorpayCheckout),
+  );
   const [verifying, setVerifying] = useState(false);
   const razorpayKey =
     (typeof window !== 'undefined' &&
@@ -142,7 +145,10 @@ export function PaymentModal({
       return;
     }
 
-    const resolvedKey = razorpayKey || (paymentOrder.gateway_key_id as string);
+    const resolvedKey =
+      razorpayKey ||
+      (paymentOrder.razorpay_key_id as string) ||
+      (paymentOrder.gateway_key_id as string);
     if (!resolvedKey) {
       setPaymentError('Payment gateway key is not configured.');
       return;
@@ -437,7 +443,9 @@ export function PaymentModal({
             ) : (
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
-            <span>Verify Payment Status</span>
+            <span>
+              {useRazorpayCheckout ? 'Verify Payment Status' : 'Confirm & Verify Escrow Payment'}
+            </span>
           </button>
 
           <button

@@ -147,108 +147,121 @@ export function usePartnerAppLogic() {
 
       if (!staffToken || unmounted) return;
 
-      try {
-        ws = createAuthenticatedSocket({
-          token: staffToken,
-          channel: `hotel:${propertyId}`,
-          onOpen: () => setWsConnected(true),
-          onClose: () => {
-            setWsConnected(false);
-            if (!unmounted) reconnectTimer = setTimeout(hydrateAndConnect, 3500);
-          },
-          onMessage: (msg) => {
-            const eventType = msg.event || msg.type || (msg.data && msg.data.event);
-            const data = msg.data || msg.payload || msg;
-
-            if (
-              eventType === 'NEW_GUEST_BID' ||
-              eventType === 'INCOMING_GUEST_BID' ||
-              eventType === 'BID_RECEIVED'
-            ) {
-              const newBid = {
-                auction_id: data.auction_id,
-                guest_id: data.guest_id,
-                guest_name: `Traveler #${String(data.guest_id || '9988').slice(-4)}`,
-                guest_rating: 4.8,
-                distance_km: data.distance_km || 1.8,
-                eta_mins: Math.max(3, Math.round((data.distance_km || 1.8) * 2.5)),
-                requested_room: data.room_type || data.room_tier || 'Deluxe',
-                allocated_room: data.room_type || data.room_tier || 'Deluxe',
-                room_tier_id: data.room_tier_id,
-                is_upgrade: Boolean(data.auto_upgraded),
-                bid_amount: Number(
-                  data.guest_offer_price ||
-                    (data.bid_amount_paise ? Math.round(data.bid_amount_paise / 100) : 0) ||
-                    data.bid_amount ||
-                    2500
-                ),
-                market_avg: Math.round(
-                  Number(data.guest_offer_price || data.bid_amount || 2500) * 1.25
-                ),
-                ttl_remaining: data.expires_in_seconds || 60,
-                status: 'PENDING',
-              };
-
-              setBids((prev) => [newBid, ...prev.filter((b) => b.auction_id !== newBid.auction_id)]);
-              showNotification(
-                `Incoming Bid: ₹${newBid.bid_amount.toLocaleString('en-IN')} for ${newBid.requested_room}`,
-                'info'
-              );
-
-              if (audioChime && typeof window !== 'undefined' && window.AudioContext) {
-                try {
-                  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                  const ctx = new AudioCtx();
-                  const osc = ctx.createOscillator();
-                  const gain = ctx.createGain();
-                  osc.connect(gain);
-                  gain.connect(ctx.destination);
-                  osc.frequency.setValueAtTime(880, ctx.currentTime);
-                  gain.gain.setValueAtTime(0.15, ctx.currentTime);
-                  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
-                  osc.start();
-                  osc.stop(ctx.currentTime + 0.35);
-                } catch {
-                  /* audio context blocked until interaction */
-                }
+      let reconnectAttempts = 0;
+      const connectWs = () => {
+        if (unmounted || !staffToken) return;
+        try {
+          ws = createAuthenticatedSocket({
+            token: staffToken,
+            channel: `hotel:${propertyId}`,
+            onOpen: () => {
+              reconnectAttempts = 0;
+              setWsConnected(true);
+            },
+            onClose: () => {
+              setWsConnected(false);
+              if (!unmounted) {
+                const delay = Math.min(15000, 3500 * Math.pow(1.5, reconnectAttempts));
+                reconnectAttempts += 1;
+                reconnectTimer = setTimeout(connectWs, delay);
               }
-            } else if (
-              eventType === 'AUCTION_CLOSED' ||
-              eventType === 'DEAL_CONFIRMED' ||
-              eventType === 'HOLD_COMMITTED' ||
-              eventType === 'BOOKING_CONFIRMED'
-            ) {
-              setBids((prev) => prev.filter((b) => b.auction_id !== data.auction_id));
-              showNotification(
-                `Deal Confirmed for auction ${data.auction_id || ''}. Booking Escrow Locked.`,
-                'success'
-              );
-            } else if (eventType === 'PROPERTY_STATUS_CHANGED') {
-              const isActive = Boolean(data.is_active);
-              const reason =
-                data.reason ||
-                (isActive
-                  ? 'Super Admin reactivated your property. Live guest discovery is now active.'
-                  : 'Super Admin paused your property. Incoming guest bids are temporarily suspended.');
-              setPropertyStatusBanner({
-                isActive,
-                reason,
-                updatedAt: new Date().toISOString(),
-              });
-              if (!isActive) setBids([]);
-              showNotification(reason, isActive ? 'success' : 'error');
-            } else if (eventType === 'CHANNEL_INVENTORY_SYNCED') {
-              setOtaConflicts((prev) => [data, ...prev]);
-              showNotification(`External OTA Sync: ${data.channel} ${data.action}`, 'info');
-            } else if (eventType === 'EMERGENCY_CIRCUIT_BREAKER') {
-              setBids([]);
-              showNotification(`Emergency Circuit Breaker: ${data.reason || 'Market halted'}`, 'error');
-            }
-          },
-        });
-      } catch (err) {
-        console.warn('WebSocket init error:', err);
-      }
+            },
+            onMessage: (msg) => {
+              const eventType = msg.event || msg.type || (msg.data && msg.data.event);
+              const data = msg.data || msg.payload || msg;
+
+              if (
+                eventType === 'NEW_GUEST_BID' ||
+                eventType === 'INCOMING_GUEST_BID' ||
+                eventType === 'BID_RECEIVED'
+              ) {
+                const newBid = {
+                  auction_id: data.auction_id,
+                  guest_id: data.guest_id,
+                  guest_name: `Traveler #${String(data.guest_id || '9988').slice(-4)}`,
+                  guest_rating: 4.8,
+                  distance_km: data.distance_km || 1.8,
+                  eta_mins: Math.max(3, Math.round((data.distance_km || 1.8) * 2.5)),
+                  requested_room: data.room_type || data.room_tier || 'Deluxe',
+                  allocated_room: data.room_type || data.room_tier || 'Deluxe',
+                  room_tier_id: data.room_tier_id,
+                  is_upgrade: Boolean(data.auto_upgraded),
+                  bid_amount: Number(
+                    data.guest_offer_price ||
+                      (data.bid_amount_paise ? Math.round(data.bid_amount_paise / 100) : 0) ||
+                      data.bid_amount ||
+                      2500
+                  ),
+                  market_avg: Math.round(
+                    Number(data.guest_offer_price || data.bid_amount || 2500) * 1.25
+                  ),
+                  ttl_remaining: data.expires_in_seconds || 60,
+                  status: 'PENDING',
+                };
+
+                setBids((prev) => [newBid, ...prev.filter((b) => b.auction_id !== newBid.auction_id)]);
+                showNotification(
+                  `Incoming Bid: ₹${newBid.bid_amount.toLocaleString('en-IN')} for ${newBid.requested_room}`,
+                  'info'
+                );
+
+                if (typeof window !== 'undefined' && window.AudioContext) {
+                  try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    const ctx = new AudioCtx();
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.frequency.setValueAtTime(880, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.35);
+                  } catch {
+                    /* audio context blocked until interaction */
+                  }
+                }
+              } else if (
+                eventType === 'AUCTION_CLOSED' ||
+                eventType === 'DEAL_CONFIRMED' ||
+                eventType === 'HOLD_COMMITTED' ||
+                eventType === 'BOOKING_CONFIRMED'
+              ) {
+                setBids((prev) => prev.filter((b) => b.auction_id !== data.auction_id));
+                showNotification(
+                  `Deal Confirmed for auction ${data.auction_id || ''}. Booking Escrow Locked.`,
+                  'success'
+                );
+              } else if (eventType === 'PROPERTY_STATUS_CHANGED') {
+                const isActive = Boolean(data.is_active);
+                const reason =
+                  data.reason ||
+                  (isActive
+                    ? 'Super Admin reactivated your property. Live guest discovery is now active.'
+                    : 'Super Admin paused your property. Incoming guest bids are temporarily suspended.');
+                setPropertyStatusBanner({
+                  isActive,
+                  reason,
+                  updatedAt: new Date().toISOString(),
+                });
+                if (!isActive) setBids([]);
+                showNotification(reason, isActive ? 'success' : 'error');
+              } else if (eventType === 'CHANNEL_INVENTORY_SYNCED') {
+                setOtaConflicts((prev) => [data, ...prev]);
+                showNotification(`External OTA Sync: ${data.channel} ${data.action}`, 'info');
+              } else if (eventType === 'EMERGENCY_CIRCUIT_BREAKER') {
+                setBids([]);
+                showNotification(`Emergency Circuit Breaker: ${data.reason || 'Market halted'}`, 'error');
+              }
+            },
+          });
+        } catch (err) {
+          console.warn('WebSocket init error:', err);
+        }
+      };
+
+      connectWs();
     };
 
     hydrateAndConnect();
@@ -257,7 +270,7 @@ export function usePartnerAppLogic() {
       if (ws) ws.close();
       clearTimeout(reconnectTimer);
     };
-  }, [propertyId, staffToken, audioChime, showNotification]);
+  }, [propertyId, staffToken, showNotification]);
 
   // Live TTL Countdown Timer
   useEffect(() => {

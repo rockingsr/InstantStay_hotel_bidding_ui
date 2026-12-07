@@ -1,7 +1,16 @@
 // ota.ts — OTA Integration Service Layer
 // Handles iCal synchronization, channel manager webhooks, conflict detection, and rate parity monitoring
 
-import { API_BASE } from '@/config/api';
+import { API_BASE, buildApiHeaders } from '@/config/api';
+
+function getOtaHeaders(): Record<string, string> {
+  const token =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('instay_admin_token') ||
+        sessionStorage.getItem('instay_partner_token')
+      : null;
+  return buildApiHeaders(token);
+}
 
 /* ── Types ────────────────────────────────────────────────────────────────── */
 
@@ -70,7 +79,7 @@ export async function addIcalFeed(
 ): Promise<IcalFeed> {
   const res = await fetch(`${API_BASE}/api/v1/ota/ical-feeds`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
     body: JSON.stringify({ property_id: propertyId, url, channel, sync_interval_minutes: intervalMinutes }),
   });
 
@@ -85,7 +94,7 @@ export async function addIcalFeed(
 export async function removeIcalFeed(feedId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/v1/ota/ical-feeds/${feedId}`, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) {
@@ -97,7 +106,7 @@ export async function removeIcalFeed(feedId: string): Promise<void> {
 export async function toggleIcalFeed(feedId: string, enabled: boolean): Promise<void> {
   const res = await fetch(`${API_BASE}/api/v1/ota/ical-feeds/${feedId}/toggle`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
     body: JSON.stringify({ enabled }),
   });
 
@@ -110,7 +119,7 @@ export async function toggleIcalFeed(feedId: string, enabled: boolean): Promise<
 export async function syncIcalFeed(feedId: string): Promise<IcalSyncResult> {
   const res = await fetch(`${API_BASE}/api/v1/ota/ical-feeds/${feedId}/sync`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) {
@@ -123,7 +132,7 @@ export async function syncIcalFeed(feedId: string): Promise<IcalSyncResult> {
 
 export async function listIcalFeeds(propertyId: string): Promise<IcalFeed[]> {
   const res = await fetch(`${API_BASE}/api/v1/ota/ical-feeds?property_id=${propertyId}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) return [];
@@ -138,7 +147,7 @@ export async function listWebhooks(
   limit = 50
 ): Promise<ChannelManagerWebhook[]> {
   const res = await fetch(`${API_BASE}/api/v1/ota/webhooks?property_id=${propertyId}&limit=${limit}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) return [];
@@ -149,7 +158,7 @@ export async function listWebhooks(
 export async function retryWebhook(webhookId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/v1/ota/webhooks/${webhookId}/retry`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) {
@@ -166,7 +175,7 @@ export async function detectConflicts(
 ): Promise<AvailabilityConflict[]> {
   const res = await fetch(
     `${API_BASE}/api/v1/ota/conflicts?property_id=${propertyId}&days_ahead=${daysAhead}`,
-    { headers: { 'Content-Type': 'application/json' } }
+    { headers: getOtaHeaders() }
   );
 
   if (!res.ok) return [];
@@ -180,7 +189,7 @@ export async function resolveConflict(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/v1/ota/conflicts/${conflictId}/resolve`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
     body: JSON.stringify({ resolution }),
   });
 
@@ -193,7 +202,7 @@ export async function resolveConflict(
 export async function listUnresolvedConflicts(propertyId: string): Promise<AvailabilityConflict[]> {
   const res = await fetch(
     `${API_BASE}/api/v1/ota/conflicts/unresolved?property_id=${propertyId}`,
-    { headers: { 'Content-Type': 'application/json' } }
+    { headers: getOtaHeaders() }
   );
 
   if (!res.ok) return [];
@@ -206,7 +215,7 @@ export async function listUnresolvedConflicts(propertyId: string): Promise<Avail
 export async function checkRateParity(propertyId: string): Promise<RateParityCheck[]> {
   const res = await fetch(
     `${API_BASE}/api/v1/ota/rate-parity?property_id=${propertyId}`,
-    { headers: { 'Content-Type': 'application/json' } }
+    { headers: getOtaHeaders() }
   );
 
   if (!res.ok) return [];
@@ -216,7 +225,7 @@ export async function checkRateParity(propertyId: string): Promise<RateParityChe
 
 export async function listChannels(): Promise<{ id: string; name: string }[]> {
   const res = await fetch(`${API_BASE}/api/v1/ota/channels`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
   });
 
   if (!res.ok) return [];
@@ -234,7 +243,7 @@ export async function syncAvailability(
 ): Promise<{ success: boolean; synced_count: number }> {
   const res = await fetch(`${API_BASE}/api/v1/ota/availability`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getOtaHeaders(),
     body: JSON.stringify({ property_id: propertyId, room_tier_id: roomTierId, dates, base_floor_paise: baseFloorPaise }),
   });
 
