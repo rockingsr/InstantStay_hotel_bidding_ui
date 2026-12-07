@@ -1,41 +1,50 @@
 {
-  "name": "instay-monorepo",
-  "version": "6.1.0",
+  "name": "instay_ui",
   "private": true,
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
-  "engines": {
-    "node": ">=20.11.0"
-  },
+  "version": "0.0.0",
+  "type": "module",
   "scripts": {
-    "dev": "npm run dev --workspace=apps/guest-web",
-    "start": "npm run start --workspace=apps/guest-web",
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present",
-    "verify:zero-demo": "bash scripts/verify-zero-demo.sh"
-  },
-  "devDependencies": {
-    "@types/node": "^20.14.10",
-    "tsx": "^4.23.15",
-    "turbo": "^2.1.3",
-    "typescript": "^5.6.2",
-    "vitest": "^2.1.2"
+    "dev": "vite",
+    "build": "vite build",
+    "build:guest": "vite build --mode guest",
+    "build:partner": "vite build --mode partner",
+    "build:admin": "vite build --mode admin",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "lucide-react": "^1.88.0",
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/cli": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.5.3",
+    "@capacitor/status-bar": "^8.0.4",
+    "@tailwindcss/vite": "^4.3.3",
+    "h3-js": "^4.5.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.61.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5",
-    "vite": "^8.4.1"
+    "react-error-boundary": "^6.1.6",
+    "react-router-dom": "^7.18.7",
+    "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/react-router-dom": "^5.3.3",
+    "@vitejs/plugin-react": "^6.1.2",
+    "jsdom": "^31.0.1",
+    "oxlint": "^1.88.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
   }
 }

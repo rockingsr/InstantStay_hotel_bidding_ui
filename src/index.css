@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --surface-ivory: #FAF7F2;
+    --surface-linen: #FFFFFF;
+    --surface-sand: #F3EDE2;
+    --border-hairline: #E7E0D5;
+    --ink-charcoal: #1C1917;
+    --ink-slate: #57534E;
+    --accent-terracotta: #C25E3A;
+    --accent-terracotta-hover: #A64B2A;
+    --semantic-emerald: #1F6F54;
+    --semantic-amber: #B45309;
+  }
+
+  body {
+    background-color: #FAF7F2;
+    color: #1C1917;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .font-serif-display {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area padding for mobile / Capacitor builds */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ==========================================================================
+   Leaflet Warm Luxury Hospitality Cartography Styling
+   ========================================================================== */
+.leaflet-container {
+  background: #F3EDE2 !important;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  outline: none;
+}
+
+.leaflet-tile {
+  filter: sepia(0.08) saturate(0.92) contrast(1.02) brightness(1.01);
+}
+
+.leaflet-control-zoom {
+  border: 1px solid #E7E0D5 !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(28, 25, 23, 0.08) !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: #FFFFFF !important;
+  color: #1C1917 !important;
+  border-bottom: 1px solid #E7E0D5 !important;
+  font-weight: 700 !important;
+  transition: all 0.2s ease;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #FAF7F2 !important;
+  color: #C25E3A !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(250, 247, 242, 0.88) !important;
+  color: #78716C !important;
+  font-size: 9px !important;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.leaflet-control-attribution a {
+  color: #C25E3A !important;
+}
+
+/* Crisp Linen Leaflet Popups */
+.leaflet-popup-content-wrapper {
+  background: #FFFFFF !important;
+  border: 1px solid #E7E0D5 !important;
+  border-radius: 14px !important;
+  color: #1C1917 !important;
+  box-shadow: 0 12px 28px rgba(28, 25, 23, 0.14) !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.leaflet-popup-content {
+  margin: 10px 12px !important;
+  line-height: 1.4 !important;
+}
+
+.leaflet-popup-tip {
+  background: #FFFFFF !important;
+  border: 1px solid #E7E0D5 !important;
+}
+
+.leaflet-popup-close-button {
+  color: #57534E !important;
+  padding: 6px 8px !important;
+  font-size: 16px !important;
+  top: 4px !important;
+  right: 4px !important;
+}
+
+.leaflet-popup-close-button:hover {
+  color: #1C1917 !important;
+}
+
+/* Hotel Pin styling */
+.hotel-pin-pill {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.hotel-pin-pill:hover {
+  transform: scale(1.1);
+  z-index: 9999 !important;
+}
+
+/* Terracotta radar ring for user GPS position */
+@keyframes user-gps-radar {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(2.5);
+    opacity: 0;
+  }
+}
+
+.user-gps-pulse-ring {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  top: -8px;
+  left: -8px;
+  border-radius: 9999px;
+  background: rgba(194, 94, 58, 0.28);
+  animation: user-gps-radar 2.4s infinite ease-out;
+  pointer-events: none;
+}
