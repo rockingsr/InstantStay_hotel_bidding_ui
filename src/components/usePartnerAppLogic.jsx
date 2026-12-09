@@ -59,7 +59,9 @@ export function usePartnerAppLogic() {
 
   // 1. Fetch available properties dynamically (zero hardcoded city/hotel)
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/properties`, { headers: buildApiHeaders(staffToken || undefined) })
+    fetch(`${API_BASE}/api/v1/properties?active_only=false`, {
+      headers: buildApiHeaders(staffToken || undefined),
+    })
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         const list = Array.isArray(data) ? data : data?.properties || [];

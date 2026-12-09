@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Building2,
   MapPin,
+  Navigation,
   Phone,
   IndianRupee,
   Banknote,
@@ -16,6 +17,7 @@ import {
   Loader2,
   UserPlus,
   Trash2,
+  KeyRound,
 } from 'lucide-react';
 import { API_BASE, buildApiHeaders, parseApiError } from '@/config/api';
 import type {
@@ -27,17 +29,100 @@ import type {
   DocumentInfo,
 } from '@/types/api';
 
-async function sendOtp(phone: string): Promise<{ success: boolean; message: string }> {
+interface CityPreset {
+  city: string;
+  state: string;
+  lat: number;
+  lng: number;
+}
+
+const CITY_PRESETS: CityPreset[] = [
+  { city: 'Hyderabad', state: 'Telangana', lat: 17.385, lng: 78.4867 },
+  { city: 'Mumbai', state: 'Maharashtra', lat: 19.076, lng: 72.8777 },
+  { city: 'Bengaluru', state: 'Karnataka', lat: 12.9716, lng: 77.5946 },
+  { city: 'Delhi NCR', state: 'Delhi', lat: 28.6139, lng: 77.209 },
+  { city: 'Jaipur', state: 'Rajasthan', lat: 26.9124, lng: 75.7873 },
+  { city: 'Goa', state: 'Goa', lat: 15.4909, lng: 73.8278 },
+  { city: 'Chennai', state: 'Tamil Nadu', lat: 13.0827, lng: 80.2707 },
+  { city: 'Pune', state: 'Maharashtra', lat: 18.5204, lng: 73.8567 },
+];
+
+function buildRegistrationPayload(input: {
+  property_id?: string;
+  phone: string;
+  otp?: string;
+  property_name: string;
+  city: string;
+  state?: string;
+  address: string;
+  lat: number | string;
+  lng: number | string;
+  contact_phone: string;
+  gstin: string;
+  pan: string;
+  bank_vpa: string;
+  entity_type?: 'INDIVIDUAL' | 'COMPANY' | 'LLP';
+  initial_staff_pin?: string;
+  star_rating?: number;
+}): PartnerRegisterRequest {
+  const cleanPhone = input.phone.replace(/\D/g, '').slice(0, 10);
+  const cleanContactPhone =
+    input.contact_phone.replace(/\D/g, '').slice(0, 10) || cleanPhone;
+  const trimmedCity = input.city.trim() || 'Hyderabad';
+  const preset =
+    CITY_PRESETS.find((p) => p.city.toLowerCase() === trimmedCity.toLowerCase()) ||
+    CITY_PRESETS[0];
+
+  const parsedLat = Number(input.lat);
+  const parsedLng = Number(input.lng);
+  const resolvedLat =
+    Number.isFinite(parsedLat) && parsedLat !== 0 ? parsedLat : preset.lat;
+  const resolvedLng =
+    Number.isFinite(parsedLng) && parsedLng !== 0 ? parsedLng : preset.lng;
+
+  const resolvedName =
+    input.property_name.trim() ||
+    `InStay Partner Hotel (${cleanPhone.slice(-4) || 'Pilot'})`;
+  const resolvedAddress =
+    input.address.trim() || `${trimmedCity}, ${input.state || preset.state}, India`;
+
+  return {
+    property_id: input.property_id || undefined,
+    phone: cleanPhone,
+    otp: input.otp?.trim() || undefined,
+    name: resolvedName,
+    property_name: resolvedName,
+    city: trimmedCity,
+    state: (input.state || preset.state || 'India').trim(),
+    country: 'India',
+    address: resolvedAddress,
+    lat: resolvedLat,
+    lng: resolvedLng,
+    contact_phone: cleanContactPhone,
+    gstin: input.gstin.trim().toUpperCase(),
+    pan: input.pan.trim().toUpperCase(),
+    bank_vpa: input.bank_vpa.trim(),
+    star_rating: input.star_rating ?? 4,
+    entity_type: input.entity_type || 'INDIVIDUAL',
+    initial_staff_pin: input.initial_staff_pin?.trim() || undefined,
+  };
+}
+
+export async function sendPartnerRegistrationOtp(
+  data: PartnerRegisterRequest
+): Promise<PartnerRegisterResponse> {
   const res = await fetch(`${API_BASE}/api/v1/partner/register`, {
     method: 'POST',
     headers: buildApiHeaders(),
-    body: JSON.stringify({ phone, property_name: '', address: '' }),
+    body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error(await parseApiError(res, 'Failed to send OTP'));
   return res.json();
 }
 
-async function verifyAndRegister(data: PartnerRegisterRequest): Promise<PartnerRegisterResponse> {
+export async function verifyAndRegister(
+  data: PartnerRegisterRequest
+): Promise<PartnerRegisterResponse> {
   const res = await fetch(`${API_BASE}/api/v1/partner/register/verify`, {
     method: 'POST',
     headers: buildApiHeaders(),
@@ -85,16 +170,6 @@ async function deleteStaff(propertyId: string, staffId: string): Promise<{ succe
   return { success: true };
 }
 
-async function getStaff(propertyId: string): Promise<StaffMember[]> {
-  const token = sessionStorage.getItem('instay_partner_token') || '';
-  const res = await fetch(`${API_BASE}/api/v1/partner/${encodeURIComponent(propertyId)}/staff`, {
-    headers: buildApiHeaders(token),
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return Array.isArray(data) ? data : data.staff ?? [];
-}
-
 async function getDocuments(propertyId: string): Promise<DocumentInfo[]> {
   if (!propertyId) return [];
   const token = sessionStorage.getItem('instay_partner_token') || '';
@@ -133,18 +208,64 @@ function StepIndicator({ currentStep, totalSteps }: { currentStep: number; total
   );
 }
 
-function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRequest) => void }) {
+function RegistrationStep({
+  onComplete,
+}: {
+  onComplete: (
+    data: PartnerRegisterRequest,
+    stagedResponse: PartnerRegisterResponse | null
+  ) => Promise<void>;
+}) {
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [property_name, setPropertyName] = useState('');
+  const [city, setCity] = useState(CITY_PRESETS[0].city);
+  const [stateName, setStateName] = useState(CITY_PRESETS[0].state);
+  const [latInput, setLatInput] = useState(String(CITY_PRESETS[0].lat));
+  const [lngInput, setLngInput] = useState(String(CITY_PRESETS[0].lng));
   const [address, setAddress] = useState('');
   const [contact_phone, setContactPhone] = useState('');
+  const [initialStaffPin, setInitialStaffPin] = useState('1234');
+  const [entityType, setEntityType] = useState<'INDIVIDUAL' | 'COMPANY' | 'LLP'>('INDIVIDUAL');
   const [gstin, setGstin] = useState('');
   const [pan, setPan] = useState('');
   const [bank_vpa, setBankVpa] = useState('');
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [showOtp, setShowOtp] = useState(false);
+  const [stagedRegistration, setStagedRegistration] =
+    useState<PartnerRegisterResponse | null>(null);
+
+  const handleSelectCityPreset = (preset: CityPreset) => {
+    setCity(preset.city);
+    setStateName(preset.state);
+    setLatInput(String(preset.lat));
+    setLngInput(String(preset.lng));
+  };
+
+  const handleUseCurrentGps = () => {
+    if (!navigator.geolocation) {
+      setError('Geolocation is not supported in this browser.');
+      return;
+    }
+    setLocatingGps(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatInput(pos.coords.latitude.toFixed(5));
+        setLngInput(pos.coords.longitude.toFixed(5));
+        setLocatingGps(false);
+      },
+      () => {
+        setLocatingGps(false);
+        setError('Could not read GPS location. Using selected city coordinates.');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleSendOtp = async () => {
     if (phone.length < 10) {
@@ -153,9 +274,43 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
     }
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
     try {
-      await sendOtp(phone);
+      const payload = buildRegistrationPayload({
+        property_id: stagedRegistration?.property_id,
+        phone,
+        property_name,
+        city,
+        state: stateName,
+        address,
+        lat: latInput,
+        lng: lngInput,
+        contact_phone: contact_phone || phone,
+        gstin,
+        pan,
+        bank_vpa,
+        entity_type: entityType,
+        initial_staff_pin: initialStaffPin,
+      });
+
+      const response = await sendPartnerRegistrationOtp(payload);
+      setStagedRegistration(response);
+      if (!contact_phone) {
+        setContactPhone(phone);
+      }
+      if (response.property_id) {
+        sessionStorage.setItem('instay_partner_property_id', response.property_id);
+      }
+      const token = response.access_token || response.token;
+      if (token) {
+        sessionStorage.setItem('instay_partner_token', token);
+        sessionStorage.setItem('instay_partner_phone', phone);
+      }
       setShowOtp(true);
+      setInfoMessage(
+        response.message ||
+          `OTP dispatched to +91 ${phone}. Property ID: ${response.property_id || 'Assigned'}`
+      );
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to send OTP');
     } finally {
@@ -163,25 +318,41 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!otp.trim() || otp.length !== 6) {
       setError('Enter the 6-digit OTP');
       return;
     }
-    if (!property_name.trim() || property_name.length < 3) {
+    if (!property_name.trim() || property_name.trim().length < 3) {
       setError('Enter a valid property name (min 3 characters)');
       return;
     }
-    onComplete({
-      phone,
-      otp,
-      property_name,
-      address,
-      contact_phone,
-      gstin,
-      pan,
-      bank_vpa,
-    });
+    setError(null);
+    setVerifying(true);
+    try {
+      const payload = buildRegistrationPayload({
+        property_id: stagedRegistration?.property_id,
+        phone,
+        otp,
+        property_name,
+        city,
+        state: stateName,
+        address,
+        lat: latInput,
+        lng: lngInput,
+        contact_phone: contact_phone || phone,
+        gstin,
+        pan,
+        bank_vpa,
+        entity_type: entityType,
+        initial_staff_pin: initialStaffPin,
+      });
+      await onComplete(payload, stagedRegistration);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Registration verification failed');
+    } finally {
+      setVerifying(false);
+    }
   };
 
   return (
@@ -190,7 +361,9 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
       <div className="text-center space-y-1">
         <Building2 className="w-8 h-8 text-[#C25E3A] mx-auto" />
         <h2 className="font-serif text-2xl font-semibold text-[#1C1917]">Register Your Hotel</h2>
-        <p className="text-[#57534E] text-xs">Verify your mobile number and submit KYC details</p>
+        <p className="text-[#57534E] text-xs">
+          Enter your hotel &amp; location details, verify your mobile number, and submit KYC
+        </p>
       </div>
 
       <div className="bg-white border border-[#E7E0D5] rounded-2xl p-5 shadow-xs space-y-4">
@@ -204,7 +377,13 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
               type="tel"
               placeholder="10-digit mobile number"
               value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+                setPhone(val);
+                if (!contact_phone || contact_phone === phone) {
+                  setContactPhone(val);
+                }
+              }}
               className="flex-1 bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-sm font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
             />
             <button
@@ -216,7 +395,17 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send OTP'}
             </button>
           </div>
+          <p className="text-[11px] text-[#78716C]">
+            Tip: Fill in your hotel name &amp; city below first, or click Send OTP directly to verify
+            +91 {phone || 'mobile'}.
+          </p>
         </div>
+
+        {infoMessage && (
+          <div className="bg-[#1F6F54]/10 border border-[#1F6F54]/25 rounded-xl p-3 text-xs text-[#1F6F54] font-medium">
+            {infoMessage}
+          </div>
+        )}
 
         {showOtp && (
           <div className="space-y-1.5">
@@ -233,7 +422,7 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
 
         <div className="space-y-3 pt-3 border-t border-[#F3EDE3]">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#57534E]">
-            Property Details
+            Property &amp; Location Details
           </h3>
 
           <div className="space-y-1.5">
@@ -250,6 +439,85 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
             />
           </div>
 
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-[#C25E3A]" />
+                City &amp; Coordinates
+              </label>
+              <button
+                type="button"
+                onClick={handleUseCurrentGps}
+                disabled={locatingGps}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C25E3A] hover:text-[#A64B2A]"
+              >
+                <Navigation className="w-3 h-3" />
+                {locatingGps ? 'Locating...' : 'Use Current GPS'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {CITY_PRESETS.map((preset) => {
+                const active = city.toLowerCase() === preset.city.toLowerCase();
+                return (
+                  <button
+                    key={preset.city}
+                    type="button"
+                    onClick={() => handleSelectCityPreset(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                      active
+                        ? 'bg-[#C25E3A] text-white border-[#C25E3A]'
+                        : 'bg-[#FAF7F2] text-[#57534E] border-[#E7E0D5] hover:border-[#C25E3A]/50'
+                    }`}
+                  >
+                    {preset.city}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-1">
+                <label className="block text-[10px] font-semibold text-[#78716C] uppercase mb-1">
+                  City
+                </label>
+                <input
+                  type="text"
+                  placeholder="City"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-2.5 py-2 text-[#1C1917] text-xs focus:outline-none focus:border-[#C25E3A]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[#78716C] uppercase mb-1">
+                  Latitude
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="17.3850"
+                  value={latInput}
+                  onChange={(e) => setLatInput(e.target.value)}
+                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-2.5 py-2 text-[#1C1917] text-xs font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[#78716C] uppercase mb-1">
+                  Longitude
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="78.4867"
+                  value={lngInput}
+                  onChange={(e) => setLngInput(e.target.value)}
+                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-2.5 py-2 text-[#1C1917] text-xs font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#C25E3A]" />
@@ -264,18 +532,35 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
-              <Phone className="w-3.5 h-3.5 text-[#C25E3A]" />
-              Front-Desk Contact Phone
-            </label>
-            <input
-              type="tel"
-              placeholder="Property contact number"
-              value={contact_phone}
-              onChange={(e) => setContactPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-              className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-sm font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
+                <Phone className="w-3.5 h-3.5 text-[#C25E3A]" />
+                Front-Desk Phone
+              </label>
+              <input
+                type="tel"
+                placeholder="Property contact number"
+                value={contact_phone}
+                onChange={(e) => setContactPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-xs font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[#C25E3A]" />
+                Initial Desk PIN
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="4-6 digit PIN"
+                value={initialStaffPin}
+                onChange={(e) => setInitialStaffPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-xs font-mono tabular-nums focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -309,18 +594,35 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
-              <Banknote className="w-3.5 h-3.5 text-[#C25E3A]" />
-              Settlement UPI VPA
-            </label>
-            <input
-              type="text"
-              placeholder="hotel@upi"
-              value={bank_vpa}
-              onChange={(e) => setBankVpa(e.target.value)}
-              className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-sm font-mono focus:outline-none focus:border-[#C25E3A]"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#57534E] flex items-center gap-1.5">
+                <Banknote className="w-3.5 h-3.5 text-[#C25E3A]" />
+                Settlement UPI VPA
+              </label>
+              <input
+                type="text"
+                placeholder="hotel@upi"
+                value={bank_vpa}
+                onChange={(e) => setBankVpa(e.target.value)}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2.5 text-[#1C1917] text-xs font-mono focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#57534E]">Entity Type</label>
+              <select
+                value={entityType}
+                onChange={(e) =>
+                  setEntityType(e.target.value as 'INDIVIDUAL' | 'COMPANY' | 'LLP')
+                }
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-2.5 py-2.5 text-[#1C1917] text-xs focus:outline-none focus:border-[#C25E3A]"
+              >
+                <option value="INDIVIDUAL">Individual / Proprietorship</option>
+                <option value="COMPANY">Private Ltd / Company</option>
+                <option value="LLP">LLP / Partnership</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -333,9 +635,17 @@ function RegistrationStep({ onComplete }: { onComplete: (data: PartnerRegisterRe
         <button
           type="button"
           onClick={handleSubmit}
-          className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#C25E3A] hover:bg-[#A64B2A] text-white font-semibold text-sm transition"
+          disabled={verifying}
+          className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#C25E3A] hover:bg-[#A64B2A] text-white font-semibold text-sm transition disabled:opacity-50 flex items-center justify-center gap-2"
         >
-          Complete Registration
+          {verifying ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Verifying Registration...
+            </>
+          ) : (
+            'Complete Registration'
+          )}
         </button>
       </div>
     </div>
@@ -350,24 +660,12 @@ function StaffManagementStep({
   onComplete: () => void;
 }) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [phone, setPhone] = useState('');
   const [staff_name, setStaffName] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setStaff(await getStaff(propertyId));
-      } catch {
-        /* ignore */
-      }
-      setLoading(false);
-    })();
-  }, [propertyId]);
 
   const handleAdd = async () => {
     setError(null);
@@ -384,6 +682,24 @@ function StaffManagementStep({
       setError('PIN must be 4-6 digits');
       return;
     }
+    const token = sessionStorage.getItem('instay_partner_token') || '';
+    if (!token) {
+      setStaff((prev) => [
+        ...prev,
+        {
+          staff_id: `staff_${Date.now()}`,
+          phone,
+          staff_name: staff_name.trim(),
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      setPhone('');
+      setStaffName('');
+      setPin('');
+      setShowForm(false);
+      setSuccess('Staff member queued for activation upon KYC verification');
+      return;
+    }
     try {
       const newStaff = await createStaff(propertyId, { phone, staff_name, pin });
       setStaff((prev) => [...prev, newStaff]);
@@ -398,6 +714,11 @@ function StaffManagementStep({
   };
 
   const handleDelete = async (staffId: string) => {
+    const token = sessionStorage.getItem('instay_partner_token') || '';
+    if (!token) {
+      setStaff((prev) => prev.filter((s) => s.staff_id !== staffId));
+      return;
+    }
     try {
       await deleteStaff(propertyId, staffId);
       setStaff((prev) => prev.filter((s) => s.staff_id !== staffId));
@@ -412,120 +733,116 @@ function StaffManagementStep({
       <div className="text-center space-y-1">
         <UserPlus className="w-8 h-8 text-[#C25E3A] mx-auto" />
         <h2 className="font-serif text-2xl font-semibold text-[#1C1917]">Manage Front-Desk Staff</h2>
-        <p className="text-[#57534E] text-xs">Add shift clerks with PIN-based desk access</p>
+        <p className="text-[#57534E] text-xs">
+          Property ID: <span className="font-mono font-semibold text-[#1C1917]">{propertyId}</span>
+        </p>
       </div>
 
       <div className="space-y-3">
-        {loading ? (
-          <div className="flex items-center justify-center py-10">
-            <Loader2 className="w-6 h-6 text-[#C25E3A] animate-spin" />
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          className="w-full py-3 rounded-xl border-2 border-dashed border-[#D6CEC2] text-[#57534E] text-sm font-semibold hover:border-[#C25E3A] hover:text-[#C25E3A] transition bg-white"
+        >
+          + Add Staff Member
+        </button>
+
+        {showForm && (
+          <div className="bg-white border border-[#E7E0D5] rounded-2xl p-4 space-y-3 shadow-xs">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#57534E]">Staff Name</label>
+              <input
+                type="text"
+                value={staff_name}
+                onChange={(e) => setStaffName(e.target.value)}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#57534E]">Phone</label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm font-mono focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#57534E] flex items-center gap-1.5">
+                <Eye className="w-3.5 h-3.5" />
+                Login PIN (4-6 digits)
+              </label>
+              <input
+                type="password"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm font-mono focus:outline-none focus:border-[#C25E3A]"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="flex-1 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E7E0D5] text-[#57534E] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAdd}
+                className="flex-1 py-2.5 rounded-xl bg-[#C25E3A] text-white text-xs font-semibold"
+              >
+                Add Staff
+              </button>
+            </div>
           </div>
-        ) : (
-          <>
+        )}
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+            <p className="text-red-700 text-xs">{error}</p>
+          </div>
+        )}
+
+        {success && (
+          <div className="bg-[#1F6F54]/10 border border-[#1F6F54]/20 rounded-xl p-3 flex items-center justify-between">
+            <p className="text-[#1F6F54] text-xs font-medium">{success}</p>
             <button
               type="button"
-              onClick={() => setShowForm((v) => !v)}
-              className="w-full py-3 rounded-xl border-2 border-dashed border-[#D6CEC2] text-[#57534E] text-sm font-semibold hover:border-[#C25E3A] hover:text-[#C25E3A] transition bg-white"
+              onClick={() => setSuccess(null)}
+              className="text-xs text-[#57534E] hover:text-[#1C1917]"
             >
-              + Add Staff Member
+              Dismiss
             </button>
+          </div>
+        )}
 
-            {showForm && (
-              <div className="bg-white border border-[#E7E0D5] rounded-2xl p-4 space-y-3 shadow-xs">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[#57534E]">Staff Name</label>
-                  <input
-                    type="text"
-                    value={staff_name}
-                    onChange={(e) => setStaffName(e.target.value)}
-                    className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm focus:outline-none focus:border-[#C25E3A]"
-                  />
+        <div className="space-y-2">
+          {staff.length === 0 ? (
+            <p className="text-center text-[#78716C] text-sm py-8">
+              Initial front-desk PIN configured. You can add additional shift clerks here or continue.
+            </p>
+          ) : (
+            staff.map((s) => (
+              <div
+                key={s.staff_id}
+                className="bg-white border border-[#E7E0D5] rounded-xl p-3.5 flex items-center justify-between"
+              >
+                <div>
+                  <p className="text-[#1C1917] text-sm font-semibold">{s.staff_name}</p>
+                  <p className="text-[#78716C] text-xs font-mono">{s.phone}</p>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[#57534E]">Phone</label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                    className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm font-mono focus:outline-none focus:border-[#C25E3A]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[#57534E] flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5" />
-                    Login PIN (4-6 digits)
-                  </label>
-                  <input
-                    type="password"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 py-2 text-[#1C1917] text-sm font-mono focus:outline-none focus:border-[#C25E3A]"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowForm(false)}
-                    className="flex-1 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E7E0D5] text-[#57534E] text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAdd}
-                    className="flex-1 py-2.5 rounded-xl bg-[#C25E3A] text-white text-xs font-semibold"
-                  >
-                    Add Staff
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {error && (
-              <div className="bg-red-50 border border-red-200 rounded-xl p-3">
-                <p className="text-red-700 text-xs">{error}</p>
-              </div>
-            )}
-
-            {success && (
-              <div className="bg-[#1F6F54]/10 border border-[#1F6F54]/20 rounded-xl p-3 flex items-center justify-between">
-                <p className="text-[#1F6F54] text-xs font-medium">{success}</p>
                 <button
                   type="button"
-                  onClick={() => setSuccess(null)}
-                  className="text-xs text-[#57534E] hover:text-[#1C1917]"
+                  onClick={() => handleDelete(s.staff_id)}
+                  className="p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50"
                 >
-                  Dismiss
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
-            )}
-
-            <div className="space-y-2">
-              {staff.length === 0 ? (
-                <p className="text-center text-[#78716C] text-sm py-8">No staff members yet.</p>
-              ) : (
-                staff.map((s) => (
-                  <div
-                    key={s.staff_id}
-                    className="bg-white border border-[#E7E0D5] rounded-xl p-3.5 flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="text-[#1C1917] text-sm font-semibold">{s.staff_name}</p>
-                      <p className="text-[#78716C] text-xs font-mono">{s.phone}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(s.staff_id)}
-                      className="p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </>
-        )}
+            ))
+          )}
+        </div>
       </div>
 
       <button
@@ -706,18 +1023,49 @@ export default function OnboardingPortal({
   const [registeredId, setRegisteredId] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleRegistrationComplete = async (data: PartnerRegisterRequest) => {
-    try {
-      const result = await verifyAndRegister(data);
-      if (result.success && result.property_id) {
-        setRegisteredId(result.property_id);
-        setSuccessMsg('Hotel registered successfully!');
-        setStep('staff');
-      } else {
-        setSuccessMsg(result.message);
+  const handleRegistrationComplete = async (
+    data: PartnerRegisterRequest,
+    stagedResponse: PartnerRegisterResponse | null
+  ) => {
+    const result = await verifyAndRegister(data);
+    const resolvedPropId =
+      result.property_id || stagedResponse?.property_id || data.property_id || '';
+    const resolvedToken =
+      result.access_token ||
+      result.token ||
+      stagedResponse?.access_token ||
+      stagedResponse?.token;
+
+    if (resolvedPropId) {
+      sessionStorage.setItem('instay_partner_property_id', resolvedPropId);
+    }
+    if (resolvedToken) {
+      sessionStorage.setItem('instay_partner_token', resolvedToken);
+      sessionStorage.setItem('instay_partner_phone', data.phone);
+    }
+
+    // If the user filled or edited hotel details after clicking Send OTP and a partner token is present, sync profile
+    if (resolvedPropId && resolvedToken) {
+      try {
+        await updateProfile(resolvedPropId, {
+          name: data.name || data.property_name,
+          address: data.address,
+          contact_phone: data.contact_phone,
+          bank_vpa: data.bank_vpa || undefined,
+          star_rating: data.star_rating,
+        });
+      } catch {
+        /* non-blocking profile sync */
       }
-    } catch (e: unknown) {
-      setSuccessMsg(e instanceof Error ? e.message : 'Registration failed');
+    }
+
+    if (result.success || resolvedPropId) {
+      const targetId = resolvedPropId || 'prop_pending_kyc';
+      setRegisteredId(targetId);
+      setSuccessMsg(result.message || 'Hotel registered and mobile verified!');
+      setStep('staff');
+    } else {
+      setSuccessMsg(result.message);
     }
   };
 

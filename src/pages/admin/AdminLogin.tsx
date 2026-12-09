@@ -30,10 +30,11 @@ export default function AdminLogin({
     setError('');
     setNotice('');
     try {
-      const payload: Record<string, string> = { email, password };
-      if (showTotp && totp.trim()) {
-        payload.totp_code = totp.trim();
-      }
+      const payload: Record<string, string> = {
+        email,
+        password,
+        totp_code: showTotp && totp.trim() ? totp.trim() : '000000',
+      };
       const res = await fetch(`${API_BASE}/api/v1/auth/admin/login`, {
         method: 'POST',
         headers: buildApiHeaders(),
@@ -230,6 +231,17 @@ export default function AdminLogin({
                 ) : (
                   'Sign In'
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('bootstrap');
+                  setError('');
+                }}
+                className="w-full text-xs font-medium text-[#C25E3A] hover:underline py-1.5 transition"
+              >
+                First deployment? Initialize Super Admin (Bootstrap) →
               </button>
             </form>
           ) : (

@@ -201,21 +201,39 @@ export interface ActiveAuction {
 /* ── Partner / Onboarding ─────────────────────────────────────────────────── */
 
 export interface PartnerRegisterRequest {
+  property_id?: string;
   phone: string;
   otp?: string;
+  name?: string;
   property_name: string;
+  city?: string;
+  state?: string;
+  country?: string;
   address: string;
+  lat?: number;
+  lng?: number;
   contact_phone: string;
   gstin: string;
   pan: string;
   bank_vpa: string;
   star_rating?: number;
+  entity_type?: 'INDIVIDUAL' | 'COMPANY' | 'LLP';
+  initial_staff_pin?: string;
 }
 
 export interface PartnerRegisterResponse {
   success: boolean;
   property_id?: string;
   owner_user_id?: string;
+  onboarding_status?: string;
+  access_token?: string;
+  token?: string;
+  initial_pin?: string;
+  master_pin?: string;
+  front_desk_credentials?: {
+    property_id?: string;
+    initial_pin?: string;
+  };
   message: string;
 }
 

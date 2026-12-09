@@ -1,9 +1,16 @@
-// PartnerLogin.tsx — Partner portal auth (PIN → property select → redirect to PartnerConsole)
+// PartnerLogin.tsx — Partner portal auth (Property + PIN login → redirect to PartnerConsole)
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Building2, ArrowLeft, Loader2 } from 'lucide-react';
+import { useNavigate, Link } from 'react-router-dom';
+import { Building2, ArrowLeft, Loader2, PlusCircle } from 'lucide-react';
 import { API_BASE, buildApiHeaders, parseApiError } from '@/config/api';
 import { useAuth } from '@/hooks/useAuth';
+
+interface PropertyOption {
+  property_id: string;
+  name: string;
+  city?: string;
+  onboarding_status?: string;
+}
 
 export default function PartnerLogin({
   onBack,
@@ -14,64 +21,56 @@ export default function PartnerLogin({
 }) {
   const navigate = useNavigate();
   const { partnerToken, loginPartner } = useAuth();
-  const [step, setStep] = useState<'pin' | 'select' | 'loading'>('pin');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(
+    () => sessionStorage.getItem('instay_partner_phone') || ''
+  );
   const [pin, setPin] = useState('');
-  const [properties, setProperties] = useState<Array<{ property_id: string; name: string }>>([]);
-  const [selectedProperty, setSelectedProperty] = useState('');
+  const [properties, setProperties] = useState<PropertyOption[]>([]);
+  const [selectedProperty, setSelectedProperty] = useState(
+    () => sessionStorage.getItem('instay_partner_property_id') || ''
+  );
+  const [loadingProperties, setLoadingProperties] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (step !== 'select' || !selectedProperty) return;
-
-    const fetchProperty = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const res = await fetch(
-          `${API_BASE}/api/v1/partner/${encodeURIComponent(selectedProperty)}/live-state`,
-          { headers: buildApiHeaders(partnerToken || undefined) }
-        );
-        if (!res.ok) throw new Error(await parseApiError(res, 'Property not found'));
-        if (partnerToken) {
-          loginPartner(partnerToken, phone, selectedProperty);
-        } else {
-          sessionStorage.setItem('instay_partner_property_id', selectedProperty);
-        }
-        navigate('/partner');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Property not found');
-        setStep('select');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProperty();
-  }, [step, selectedProperty, partnerToken, phone, loginPartner, navigate]);
-
-  useEffect(() => {
-    if (step !== 'select') return;
+    let cancelled = false;
     const loadProperties = async () => {
+      setLoadingProperties(true);
       try {
-        const res = await fetch(`${API_BASE}/api/v1/properties`, {
+        const res = await fetch(`${API_BASE}/api/v1/properties?active_only=false`, {
           headers: buildApiHeaders(partnerToken || undefined),
         });
-        if (res.ok) {
+        if (res.ok && !cancelled) {
           const data = await res.json();
-          const list = Array.isArray(data) ? data : data?.properties || [];
+          const list: PropertyOption[] = Array.isArray(data)
+            ? data
+            : data?.properties || [];
           setProperties(list);
+          setSelectedProperty((prev) => {
+            if (prev && list.some((p) => p.property_id === prev)) return prev;
+            if (prev) return prev;
+            return list[0]?.property_id || '';
+          });
         }
       } catch {
         /* ignore */
+      } finally {
+        if (!cancelled) setLoadingProperties(false);
       }
     };
     loadProperties();
-  }, [step, partnerToken]);
+    return () => {
+      cancelled = true;
+    };
+  }, [partnerToken]);
 
   const handlePinLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!selectedProperty.trim()) {
+      setError('Select or enter your Property ID');
+      return;
+    }
     if (phone.length !== 10) {
       setError('Enter a valid 10-digit mobile number');
       return;
@@ -88,6 +87,7 @@ export default function PartnerLogin({
         headers: buildApiHeaders(),
         body: JSON.stringify({
           device_id: 'web_kiosk_01',
+          property_id: selectedProperty.trim(),
           phone,
           pin,
           staff_name: 'Front Desk',
@@ -100,12 +100,9 @@ export default function PartnerLogin({
       if (!data.access_token) {
         throw new Error('Authentication token missing in server response');
       }
-      loginPartner(data.access_token, phone, data.property_id);
-      if (data.property_id) {
-        navigate('/partner');
-        return;
-      }
-      setStep('select');
+      const resolvedPropertyId = data.property_id || selectedProperty.trim();
+      loginPartner(data.access_token, phone, resolvedPropertyId);
+      navigate('/partner');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
@@ -138,87 +135,27 @@ export default function PartnerLogin({
               Partner Desk
             </h1>
             <p className="text-sm text-[#57534E] mt-1">
-              {step === 'pin'
-                ? 'Sign in with your front-desk mobile & PIN to open the live order book'
-                : step === 'select'
-                ? 'Select the property you manage'
-                : 'Connecting to property...'}
+              Sign in with your property, front-desk mobile &amp; PIN to open the live order book
             </p>
           </div>
         </div>
 
         <div className="bg-white border border-[#E7E0D5] rounded-2xl p-6 shadow-sm space-y-5">
-          {step === 'pin' && (
-            <form onSubmit={handlePinLogin} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider mb-1.5">
-                  Staff Mobile Number
+          <form onSubmit={handlePinLogin} className="space-y-4">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider">
+                  Hotel Property
                 </label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
-                    setError('');
-                  }}
-                  placeholder="9876543210"
-                  maxLength={10}
-                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-lg font-mono tracking-widest tabular-nums outline-none focus:ring-2 focus:ring-[#C25E3A]/25 focus:border-[#C25E3A] placeholder:text-[#A8A29E] placeholder:text-base placeholder:tracking-normal"
-                  required
-                  autoFocus
-                />
+                <Link
+                  to="/partner/onboard"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C25E3A] hover:text-[#A64B2A]"
+                >
+                  <PlusCircle className="w-3 h-3" />
+                  Onboard New Hotel
+                </Link>
               </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider mb-1.5">
-                  Front-Desk PIN
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  value={pin}
-                  onChange={(e) => {
-                    setPin(e.target.value.replace(/\D/g, '').slice(0, 6));
-                    setError('');
-                  }}
-                  placeholder="••••••"
-                  maxLength={6}
-                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-center text-3xl font-mono font-bold tracking-[0.45em] tabular-nums outline-none focus:ring-2 focus:ring-[#C25E3A]/25 focus:border-[#C25E3A] placeholder:text-[#A8A29E]"
-                  required
-                />
-                <p className="text-[11px] text-[#78716C] mt-1.5 text-center">
-                  4-digit Shift PIN or 6-digit Owner Master PIN
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || phone.length < 10 || pin.length < 4}
-                className={`w-full min-h-[48px] py-3 rounded-xl font-semibold text-sm transition-all flex items-center justify-center gap-2 ${
-                  phone.length === 10 && pin.length >= 4 && !loading
-                    ? 'bg-[#C25E3A] text-white hover:bg-[#A64B2A] shadow-sm active:scale-[0.99]'
-                    : 'bg-[#E7E0D5] text-[#78716C] cursor-not-allowed'
-                }`}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Authenticating...
-                  </>
-                ) : (
-                  'Access Desk'
-                )}
-              </button>
-            </form>
-          )}
-
-          {step === 'select' && (
-            <div className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider mb-1.5">
-                  Select Property
-                </label>
+              {properties.length > 0 ? (
                 <select
                   value={selectedProperty}
                   onChange={(e) => {
@@ -227,36 +164,96 @@ export default function PartnerLogin({
                   }}
                   className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-sm outline-none focus:border-[#C25E3A]"
                   required
-                  autoFocus
                 >
-                  <option value="">— Select a property —</option>
+                  <option value="">— Select your hotel property —</option>
                   {properties.map((p) => (
                     <option key={p.property_id} value={p.property_id}>
-                      {p.name} ({p.property_id})
+                      {p.name} ({p.city || p.property_id})
                     </option>
                   ))}
                 </select>
-                {properties.length === 0 && (
-                  <p className="text-[11px] text-[#78716C] mt-1.5">
-                    No properties found for this staff account.
-                  </p>
-                )}
-              </div>
+              ) : (
+                <input
+                  type="text"
+                  value={selectedProperty}
+                  onChange={(e) => {
+                    setSelectedProperty(e.target.value);
+                    setError('');
+                  }}
+                  placeholder={
+                    loadingProperties
+                      ? 'Loading properties...'
+                      : 'Enter Property ID (e.g. prop_hyde_...)'
+                  }
+                  className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-sm font-mono outline-none focus:border-[#C25E3A]"
+                  required
+                />
+              )}
+            </div>
 
-              <p className="text-[11px] text-[#78716C] text-center">
-                Live bid order book syncs automatically upon selection.
+            <div>
+              <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider mb-1.5">
+                Staff Mobile Number
+              </label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                  setError('');
+                }}
+                placeholder="9876543210"
+                maxLength={10}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-lg font-mono tracking-widest tabular-nums outline-none focus:ring-2 focus:ring-[#C25E3A]/25 focus:border-[#C25E3A] placeholder:text-[#A8A29E] placeholder:text-base placeholder:tracking-normal"
+                required
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[#57534E] uppercase tracking-wider mb-1.5">
+                Front-Desk PIN
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pin}
+                onChange={(e) => {
+                  setPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setError('');
+                }}
+                placeholder="••••••"
+                maxLength={6}
+                className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl p-3 text-[#1C1917] text-center text-3xl font-mono font-bold tracking-[0.45em] tabular-nums outline-none focus:ring-2 focus:ring-[#C25E3A]/25 focus:border-[#C25E3A] placeholder:text-[#A8A29E]"
+                required
+              />
+              <p className="text-[11px] text-[#78716C] mt-1.5 text-center">
+                4-digit Shift PIN or 6-digit Owner Master PIN
               </p>
             </div>
-          )}
 
-          {step === 'loading' && (
-            <div className="py-8 text-center space-y-3">
-              <Loader2 className="w-8 h-8 animate-spin text-[#C25E3A] mx-auto" />
-              <p className="text-sm text-[#57534E]">Connecting to Partner Desk...</p>
-            </div>
-          )}
+            <button
+              type="submit"
+              disabled={loading || !selectedProperty.trim() || phone.length < 10 || pin.length < 4}
+              className={`w-full min-h-[48px] py-3 rounded-xl font-semibold text-sm transition-all flex items-center justify-center gap-2 ${
+                selectedProperty.trim() && phone.length === 10 && pin.length >= 4 && !loading
+                  ? 'bg-[#C25E3A] text-white hover:bg-[#A64B2A] shadow-sm active:scale-[0.99]'
+                  : 'bg-[#E7E0D5] text-[#78716C] cursor-not-allowed'
+              }`}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Authenticating...
+                </>
+              ) : (
+                'Access Desk'
+              )}
+            </button>
+          </form>
 
-          {error && step !== 'loading' && (
+          {error && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-700 text-center font-medium">
               {error}
             </div>
