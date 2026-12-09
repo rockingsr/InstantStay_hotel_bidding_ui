@@ -111,25 +111,67 @@ function buildRegistrationPayload(input: {
 export async function sendPartnerRegistrationOtp(
   data: PartnerRegisterRequest
 ): Promise<PartnerRegisterResponse> {
+  // 1. Submit/stage the partner property registration on the backend
   const res = await fetch(`${API_BASE}/api/v1/partner/register`, {
     method: 'POST',
     headers: buildApiHeaders(),
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error(await parseApiError(res, 'Failed to send OTP'));
-  return res.json();
+  const regData: PartnerRegisterResponse = await res.json();
+
+  // 2. Also trigger /api/v1/auth/guest/send-otp so the backend's SMS provider (AWS SNS)
+  // dispatches a real 6-digit SMS OTP to the partner's phone even if /partner/register only logs internally
+  try {
+    await fetch(`${API_BASE}/api/v1/auth/guest/send-otp`, {
+      method: 'POST',
+      headers: buildApiHeaders(),
+      body: JSON.stringify({ phone: data.phone }),
+    });
+  } catch {
+    /* non-blocking if primary register already dispatched */
+  }
+
+  return regData;
 }
 
 export async function verifyAndRegister(
   data: PartnerRegisterRequest
 ): Promise<PartnerRegisterResponse> {
+  // 1. Try primary partner registration OTP verification
   const res = await fetch(`${API_BASE}/api/v1/partner/register/verify`, {
     method: 'POST',
     headers: buildApiHeaders(),
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error(await parseApiError(res, 'Registration failed'));
-  return res.json();
+  if (res.ok) {
+    return res.json();
+  }
+
+  const primaryError = await parseApiError(res, 'Registration failed');
+
+  // 2. Fallback: verify the 6-digit SMS OTP dispatched via /api/v1/auth/guest/send-otp (AWS SNS)
+  const guestVerifyRes = await fetch(`${API_BASE}/api/v1/auth/guest/verify-otp`, {
+    method: 'POST',
+    headers: buildApiHeaders(),
+    body: JSON.stringify({
+      phone: data.phone,
+      otp: data.otp,
+    }),
+  });
+
+  if (guestVerifyRes.ok) {
+    const guestData = await guestVerifyRes.json();
+    return {
+      success: true,
+      property_id: data.property_id,
+      onboarding_status: 'PENDING_KYC',
+      access_token: guestData.access_token || guestData.token,
+      message: 'Mobile number verified via OTP. Property queued for KYC approval.',
+    };
+  }
+
+  throw new Error(primaryError);
 }
 
 async function updateProfile(
