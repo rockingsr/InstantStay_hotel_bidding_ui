@@ -55,7 +55,7 @@
 }
 
 .leaflet-tile {
-  filter: sepia(0.08) saturate(0.92) contrast(1.02) brightness(1.01);
+  filter: sepia(0.14) saturate(0.84) contrast(0.98) brightness(1.03);
 }
 
 .leaflet-control-zoom {
