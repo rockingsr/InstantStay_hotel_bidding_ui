@@ -127,7 +127,7 @@ export default function InteractiveDiscoveryMap({
 
     layersRef.current.userMarker = L.marker([center.lat, center.lng], {
       icon: userIcon,
-      zIndexOffset: 900,
+      zIndexOffset: 400,
     })
       .bindPopup(
         `<div style="font-size:11px;color:#1C1917;font-weight:700;">${escapeHtml(center.label)}</div>
@@ -157,28 +157,31 @@ export default function InteractiveDiscoveryMap({
       const pinIcon = L.divIcon({
         className: 'custom-hotel-marker',
         html: `
-          <div class="hotel-pin-pill" style="
-            display:inline-flex;
-            align-items:center;
-            gap:5px;
-            padding:4px 9px;
-            border-radius:10px;
-            background:#FFFFFF;
-            border:1.5px solid ${borderColor};
-            box-shadow:0 4px 12px rgba(28,25,23,0.16);
-            font-family:'JetBrains Mono',monospace;
-            font-size:11px;
-            font-weight:700;
-            color:#1C1917;
-            white-space:nowrap;
-            font-variant-numeric:tabular-nums;
-          ">
-            <span style="width:7px;height:7px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>
-            <span>₹${displayPrice.toLocaleString('en-IN')}</span>
+          <div style="display:flex;flex-direction:column;align-items:center;transform:translateY(-6px);">
+            <div class="hotel-pin-pill" style="
+              display:inline-flex;
+              align-items:center;
+              gap:5px;
+              padding:4px 9px;
+              border-radius:10px;
+              background:#FFFFFF;
+              border:1.5px solid ${borderColor};
+              box-shadow:0 4px 12px rgba(28,25,23,0.18);
+              font-family:'JetBrains Mono',monospace;
+              font-size:11px;
+              font-weight:700;
+              color:#1C1917;
+              white-space:nowrap;
+              font-variant-numeric:tabular-nums;
+            ">
+              <span style="width:7px;height:7px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>
+              <span>₹${displayPrice.toLocaleString('en-IN')}</span>
+            </div>
+            <div style="width:2px;height:8px;background:${borderColor};"></div>
           </div>
         `,
-        iconSize: [74, 28],
-        iconAnchor: [37, 14],
+        iconSize: [80, 38],
+        iconAnchor: [40, 38],
       });
 
       const tiersText = hotel.availableTiers?.length
@@ -200,7 +203,10 @@ export default function InteractiveDiscoveryMap({
         </div>
       `;
 
-      const marker = L.marker([lat, lng], { icon: pinIcon })
+      const marker = L.marker([lat, lng], {
+        icon: pinIcon,
+        zIndexOffset: 1000,
+      })
         .bindPopup(popupHtml)
         .on('click', () => {
           onSelectHotel?.(hotel);

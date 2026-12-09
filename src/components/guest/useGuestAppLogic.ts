@@ -8,6 +8,7 @@ import {
   createAuthenticatedSocket,
   decodeJwtSub,
   haversineKm,
+  isJwtExpired,
   parseApiError,
 } from '@/config/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -101,18 +102,26 @@ export function useGuestAppLogic() {
   const [recounterSentMap, setRecounterSentMap] = useState<Record<string, number>>({});
 
   // Backend Session & Status State
-  const [guestToken, setGuestToken] = useState<string>(
-    () => authGuestToken || sessionStorage.getItem('instay_guest_token') || '',
-  );
+  const [guestToken, setGuestToken] = useState<string>(() => {
+    const raw = authGuestToken || sessionStorage.getItem('instay_guest_token') || '';
+    if (raw && isJwtExpired(raw)) {
+      sessionStorage.removeItem('instay_guest_token');
+      return '';
+    }
+    return raw;
+  });
   const [guestPhone, setGuestPhone] = useState<string>(
     () => sessionStorage.getItem('instay_guest_phone') || '',
   );
-  const [isGuestLoggedIn, setIsGuestLoggedIn] = useState<boolean>(
-    () => Boolean(authGuestToken || sessionStorage.getItem('instay_guest_token')),
-  );
+  const [isGuestLoggedIn, setIsGuestLoggedIn] = useState<boolean>(() => {
+    const raw = authGuestToken || sessionStorage.getItem('instay_guest_token') || '';
+    return Boolean(raw && !isJwtExpired(raw));
+  });
   const [showOtpModal, setShowOtpModal] = useState<boolean>(false);
   const [otpStep, setOtpStep] = useState<'phone' | 'otp'>('phone');
   const [guestOtp, setGuestOtp] = useState<string>('');
+  const [otpModalError, setOtpModalError] = useState<string | null>(null);
+  const [otpModalLoading, setOtpModalLoading] = useState<boolean>(false);
   const [activeAuctionId, setActiveAuctionId] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'offline'>('offline');
   const [confirmedBooking, setConfirmedBooking] = useState<ConfirmedBooking | null>(null);
@@ -153,9 +162,14 @@ export function useGuestAppLogic() {
 
   // Sync token changes from useAuth
   useEffect(() => {
-    if (authGuestToken && authGuestToken !== guestToken) {
-      setGuestToken(authGuestToken);
-      setIsGuestLoggedIn(true);
+    if (authGuestToken && !isJwtExpired(authGuestToken)) {
+      if (authGuestToken !== guestToken) {
+        setGuestToken(authGuestToken);
+        setIsGuestLoggedIn(true);
+      }
+    } else if (!authGuestToken && guestToken && isJwtExpired(guestToken)) {
+      setGuestToken('');
+      setIsGuestLoggedIn(false);
     }
   }, [authGuestToken, guestToken]);
 
@@ -377,6 +391,58 @@ export function useGuestAppLogic() {
   useEffect(() => {
     let cancelled = false;
 
+    const deduplicateZones = (rawZones: DiscoveryZone[]): DiscoveryZone[] => {
+      const byCity = new Map<string, DiscoveryZone>();
+      for (const z of rawZones) {
+        const key = (z.city_name || z.zone_id || '').trim().toLowerCase();
+        if (!key) continue;
+        const existing = byCity.get(key);
+        if (!existing) {
+          byCity.set(key, z);
+          continue;
+        }
+        const existingActive = Number(
+          (existing as unknown as Record<string, unknown>).active_hotels ??
+            existing.active_hotels_count ??
+            0,
+        );
+        const nextActive = Number(
+          (z as unknown as Record<string, unknown>).active_hotels ??
+            z.active_hotels_count ??
+            0,
+        );
+        const existingTotal = Number(
+          (existing as unknown as Record<string, unknown>).total_hotels ?? 0,
+        );
+        const nextTotal = Number(
+          (z as unknown as Record<string, unknown>).total_hotels ?? 0,
+        );
+        if (
+          nextActive > existingActive ||
+          (nextActive === existingActive && nextTotal > existingTotal) ||
+          (nextActive === existingActive && !existing.is_active && z.is_active)
+        ) {
+          byCity.set(key, z);
+        }
+      }
+      return Array.from(byCity.values());
+    };
+
+    const pickPreferredZone = (zones: DiscoveryZone[]): DiscoveryZone | undefined => {
+      return (
+        zones.find((z) => {
+          const activeCount = Number(
+            (z as unknown as Record<string, unknown>).active_hotels ??
+              z.active_hotels_count ??
+              0,
+          );
+          return activeCount > 0 && z.is_active !== false && !z.circuit_breaker_halted;
+        }) ||
+        zones.find((z) => z.is_active !== false && !z.circuit_breaker_halted) ||
+        zones[0]
+      );
+    };
+
     const loadZonesAndGps = async () => {
       let zones: DiscoveryZone[] = [];
       try {
@@ -385,7 +451,8 @@ export function useGuestAppLogic() {
         });
         if (res.ok) {
           const data = (await res.json()) as { zones?: DiscoveryZone[] };
-          zones = Array.isArray(data.zones) ? data.zones : [];
+          const rawZones = Array.isArray(data.zones) ? data.zones : [];
+          zones = deduplicateZones(rawZones);
           if (!cancelled) {
             setAvailableZones(zones);
           }
@@ -410,7 +477,7 @@ export function useGuestAppLogic() {
           () => {
             if (cancelled) return;
             setLocatingGps(false);
-            const firstActive = zones.find((z) => z.is_active && !z.circuit_breaker_halted) || zones[0];
+            const firstActive = pickPreferredZone(zones);
             if (firstActive) {
               setSelectedZoneId(firstActive.zone_id);
               setUserCoords({
@@ -429,7 +496,7 @@ export function useGuestAppLogic() {
           { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 },
         );
       } else {
-        const firstActive = zones.find((z) => z.is_active && !z.circuit_breaker_halted) || zones[0];
+        const firstActive = pickPreferredZone(zones);
         if (!cancelled && firstActive) {
           setSelectedZoneId(firstActive.zone_id);
           setUserCoords({
@@ -467,7 +534,7 @@ export function useGuestAppLogic() {
     });
     if (z.circuit_breaker_halted) {
       setZoneLockoutReason(`Live bidding in ${z.city_name} is temporarily paused by Operations.`);
-    } else if (!z.is_active) {
+    } else if (z.is_active === false) {
       setZoneLockoutReason(`Bidding in ${z.city_name} is currently paused.`);
     } else {
       setZoneLockoutReason(null);
@@ -486,7 +553,7 @@ export function useGuestAppLogic() {
   };
 
   const handleExpandRadius = () => {
-    const next = radiusKm < 30 ? 30 : radiusKm < 50 ? 50 : 75;
+    const next = radiusKm < 25 ? 25 : radiusKm < 50 ? 50 : radiusKm < 75 ? 75 : 25;
     setRadiusKm(next);
     triggerHaptic('light');
   };
@@ -845,51 +912,84 @@ export function useGuestAppLogic() {
 
   const handleSendGuestOtp = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    const cleanPhone = guestPhone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      setOtpModalError('Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    setOtpModalLoading(true);
+    setOtpModalError(null);
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/guest/send-otp`, {
         method: 'POST',
         headers: buildApiHeaders(),
-        body: JSON.stringify({ phone: guestPhone }),
+        body: JSON.stringify({ phone: cleanPhone }),
       });
       if (!res.ok) {
         throw new Error(await parseApiError(res, 'Failed to send OTP'));
       }
+      setGuestPhone(cleanPhone);
       setOtpStep('otp');
       notify('Verification OTP dispatched to your phone.', 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to send OTP', 'error');
+      const message = err instanceof Error ? err.message : 'Failed to send OTP';
+      setOtpModalError(message);
+      notify(message, 'error');
+    } finally {
+      setOtpModalLoading(false);
     }
   };
 
   const handleVerifyGuestOtp = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    const cleanPhone = guestPhone.replace(/\D/g, '').slice(-10);
+    const cleanOtp = guestOtp.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setOtpModalError('Enter the 6-digit OTP.');
+      return;
+    }
+    setOtpModalLoading(true);
+    setOtpModalError(null);
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/guest/verify-otp`, {
         method: 'POST',
         headers: buildApiHeaders(),
-        body: JSON.stringify({ phone: guestPhone, otp: guestOtp }),
+        body: JSON.stringify({ phone: cleanPhone, otp: cleanOtp }),
       });
       if (!res.ok) {
         throw new Error(await parseApiError(res, 'Invalid OTP'));
       }
-      const data = (await res.json()) as { access_token?: string };
-      if (!data.access_token) throw new Error('Token missing in server response');
-      sessionStorage.setItem('instay_guest_phone', guestPhone);
-      loginGuest(data.access_token);
-      setGuestToken(data.access_token);
+      const data = (await res.json()) as { access_token?: string; token?: string };
+      const token = data.access_token || data.token;
+      if (!token) throw new Error('Token missing in server response');
+      sessionStorage.setItem('instay_guest_phone', cleanPhone);
+      loginGuest(token);
+      setGuestToken(token);
+      setGuestPhone(cleanPhone);
       setIsGuestLoggedIn(true);
       setShowOtpModal(false);
       setOtpStep('phone');
       setGuestOtp('');
+      setOtpModalError(null);
       triggerHaptic('success');
       notify('Signed in successfully.', 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'OTP verification failed', 'error');
+      const message = err instanceof Error ? err.message : 'OTP verification failed';
+      setOtpModalError(message);
+      notify(message, 'error');
+    } finally {
+      setOtpModalLoading(false);
     }
   };
 
   const handleBroadcastBid = async () => {
-    if (!isGuestLoggedIn || !guestToken) {
+    if (!isGuestLoggedIn || !guestToken || isJwtExpired(guestToken)) {
+      if (guestToken && isJwtExpired(guestToken)) {
+        sessionStorage.removeItem('instay_guest_token');
+        setGuestToken('');
+        setIsGuestLoggedIn(false);
+        setOtpModalError('Your session expired. Please verify OTP to broadcast your bid.');
+      }
       setShowOtpModal(true);
       return;
     }
@@ -927,6 +1027,15 @@ export function useGuestAppLogic() {
 
       if (!res.ok) {
         const msg = await parseApiError(res, 'Broadcast rejected');
+        if (res.status === 401) {
+          sessionStorage.removeItem('instay_guest_token');
+          setGuestToken('');
+          setIsGuestLoggedIn(false);
+          setGuestScreen('map');
+          setOtpModalError('Your session expired. Please sign in with OTP to broadcast your bid.');
+          setShowOtpModal(true);
+          throw new Error('Your session expired. Please sign in again.');
+        }
         if (res.status === 403 || res.status === 503) {
           setZoneLockoutReason(msg);
           setGuestScreen('map');
@@ -1276,6 +1385,9 @@ export function useGuestAppLogic() {
     setOtpStep,
     guestOtp,
     setGuestOtp,
+    otpModalError,
+    setOtpModalError,
+    otpModalLoading,
     wsStatus,
     handleSendGuestOtp,
     handleVerifyGuestOtp,

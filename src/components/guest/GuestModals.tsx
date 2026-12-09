@@ -476,6 +476,9 @@ interface OtpModalProps {
   setGuestOtp: (otp: string) => void;
   handleSendGuestOtp: (e?: React.FormEvent) => Promise<void>;
   handleVerifyGuestOtp: (e?: React.FormEvent) => Promise<void>;
+  otpModalError?: string | null;
+  setOtpModalError?: (err: string | null) => void;
+  otpModalLoading?: boolean;
 }
 
 export function OtpModal({
@@ -489,8 +492,12 @@ export function OtpModal({
   setGuestOtp,
   handleSendGuestOtp,
   handleVerifyGuestOtp,
+  otpModalError,
+  setOtpModalError,
+  otpModalLoading = false,
 }: OtpModalProps) {
   if (!showOtpModal) return null;
+  const cleanDigits = guestPhone.replace(/\D/g, '').slice(-10);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 backdrop-blur-xs">
       <div className="bg-white border border-[#E7E0D5] rounded-3xl p-6 max-w-xs w-full space-y-4 shadow-xl text-left">
@@ -503,7 +510,10 @@ export function OtpModal({
           </div>
           <button
             type="button"
-            onClick={() => setShowOtpModal(false)}
+            onClick={() => {
+              setShowOtpModal(false);
+              setOtpModalError?.(null);
+            }}
             className="text-[#57534E] hover:text-[#1C1917] p-1"
           >
             <X className="w-4 h-4" />
@@ -511,7 +521,7 @@ export function OtpModal({
         </div>
 
         <p className="text-xs text-[#57534E] leading-relaxed">
-          Sign in with your mobile number to broadcast bids and lock rooms.
+          Sign in with your 10-digit Indian mobile number to broadcast bids and lock rooms.
         </p>
 
         {otpStep === 'phone' ? (
@@ -520,32 +530,61 @@ export function OtpModal({
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E] block mb-1.5">
                 Mobile Number
               </label>
-              <input
-                type="tel"
-                value={guestPhone}
-                onChange={(e) => setGuestPhone(e.target.value)}
-                placeholder="+919876543210"
-                className="w-full h-11 bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 text-sm font-mono text-[#1C1917] outline-none focus:border-[#C25E3A]"
-                required
-              />
+              <div className="flex items-center gap-2 h-11 bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 focus-within:border-[#C25E3A]">
+                <span className="text-xs font-semibold text-[#78716C] border-r border-[#E7E0D5] pr-2">
+                  +91
+                </span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={cleanDigits}
+                  onChange={(e) => {
+                    setGuestPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                    setOtpModalError?.(null);
+                  }}
+                  placeholder="9876543210"
+                  maxLength={10}
+                  className="w-full bg-transparent text-sm font-mono text-[#1C1917] outline-none"
+                  required
+                />
+              </div>
             </div>
+
+            {otpModalError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {otpModalError}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#C25E3A] hover:bg-[#A64B2A] text-white font-bold text-xs shadow-xs transition cursor-pointer"
+              disabled={otpModalLoading || cleanDigits.length !== 10}
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#C25E3A] hover:bg-[#A64B2A] disabled:bg-[#E7E0D5] disabled:text-[#78716C] text-white font-bold text-xs shadow-xs transition cursor-pointer flex items-center justify-center gap-2"
             >
-              Send 6-Digit OTP
+              {otpModalLoading ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Sending OTP...</span>
+                </>
+              ) : (
+                'Send 6-Digit OTP'
+              )}
             </button>
           </form>
         ) : (
           <form onSubmit={handleVerifyGuestOtp} className="space-y-3">
             <div>
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E] block mb-1.5">
-                Enter 6-Digit OTP
+                Enter 6-Digit OTP sent to +91 {cleanDigits}
               </label>
               <input
                 type="text"
+                inputMode="numeric"
                 value={guestOtp}
-                onChange={(e) => setGuestOtp(e.target.value)}
+                onChange={(e) => {
+                  setGuestOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setOtpModalError?.(null);
+                }}
                 placeholder="6-digit OTP"
                 className="w-full h-12 bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 text-center text-lg font-mono tracking-widest text-[#1C1917] outline-none focus:border-[#C25E3A]"
                 maxLength={6}
@@ -553,19 +592,37 @@ export function OtpModal({
                 autoFocus
               />
             </div>
+
+            {otpModalError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {otpModalError}
+              </div>
+            )}
+
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setOtpStep('phone')}
+                onClick={() => {
+                  setOtpStep('phone');
+                  setOtpModalError?.(null);
+                }}
                 className="px-3 min-h-[44px] bg-[#FAF7F2] border border-[#E7E0D5] text-[#57534E] hover:text-[#1C1917] rounded-xl text-xs font-semibold flex-1 cursor-pointer"
               >
                 Back
               </button>
               <button
                 type="submit"
-                className="px-3 min-h-[44px] bg-[#C25E3A] hover:bg-[#A64B2A] text-white font-bold rounded-xl text-xs flex-1 cursor-pointer"
+                disabled={otpModalLoading || guestOtp.replace(/\D/g, '').length !== 6}
+                className="px-3 min-h-[44px] bg-[#C25E3A] hover:bg-[#A64B2A] disabled:bg-[#E7E0D5] disabled:text-[#78716C] text-white font-bold rounded-xl text-xs flex-1 cursor-pointer flex items-center justify-center gap-1.5"
               >
-                Verify &amp; Enter
+                {otpModalLoading ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  'Verify & Enter'
+                )}
               </button>
             </div>
           </form>

@@ -56,4 +56,13 @@ describe('formatPaiseCompact', () => {
     // Exactly ₹1,00,00,000 → ₹1.0Cr
     expect(formatPaiseCompact(1_000_000_000)).toBe('₹1.0Cr');
   });
+
+  test('safely formats undefined, null, or NaN as zero without ₹NaN', () => {
+    expect(formatPaise(undefined)).toBe('0');
+    expect(formatPaise(null)).toBe('0');
+    expect(formatPaise(Number.NaN)).toBe('0');
+    expect(formatPaiseCompact(undefined)).toBe('₹0');
+    expect(formatPaiseCompact(null)).toBe('₹0');
+    expect(formatPaiseCompact(Number.NaN)).toBe('₹0');
+  });
 });

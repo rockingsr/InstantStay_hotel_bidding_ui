@@ -61,7 +61,7 @@ interface GuestMapScreenProps {
   triggerHaptic: (type: string) => void;
 }
 
-const RADIUS_OPTIONS = [15, 30, 50];
+const RADIUS_OPTIONS = [15, 25, 50, 75];
 
 export default function GuestMapScreen({
   userCoords,
@@ -154,16 +154,25 @@ export default function GuestMapScreen({
               aria-label="Select destination city"
               className="flex-1 h-10 bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-3 text-xs font-semibold text-[#1C1917] outline-none focus:border-[#C25E3A] min-w-0"
             >
-              <option value="">
-                {userCoords.isRealGps ? 'Current GPS Location' : userCoords.label}
-              </option>
-              {availableZones.map((z) => (
-                <option key={z.zone_id} value={z.zone_id}>
-                  {z.city_name}
-                  {z.state_code ? `, ${z.state_code}` : ''}
-                  {typeof z.active_hotels_count === 'number' ? ` (${z.active_hotels_count})` : ''}
+              {!selectedZoneId && (
+                <option value="">
+                  {userCoords.isRealGps ? 'Current GPS Location' : userCoords.label}
                 </option>
-              ))}
+              )}
+              {availableZones.map((z) => {
+                const activeCount = Number(
+                  (z as unknown as Record<string, unknown>).active_hotels ??
+                    z.active_hotels_count ??
+                    0,
+                );
+                return (
+                  <option key={z.zone_id} value={z.zone_id}>
+                    {z.city_name}
+                    {z.state_code ? `, ${z.state_code}` : ''}
+                    {activeCount > 0 ? ` (${activeCount} live)` : ''}
+                  </option>
+                );
+              })}
               <option value="__coords__">Enter custom coordinates…</option>
             </select>
           ) : (
@@ -289,6 +298,77 @@ export default function GuestMapScreen({
 
       {/* Main Content Card */}
       <div className="flex-1 p-3.5 space-y-3.5">
+        {/* Canonical Room Tier Selector — Always visible so guests can switch tiers freely */}
+        <div className="bg-white border border-[#E7E0D5] rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E]">
+              Room Tier
+            </span>
+            <div className="flex items-center gap-3 text-xs text-[#57534E]">
+              <span className="inline-flex items-center gap-1.5">
+                <Bed className="w-3.5 h-3.5 text-[#C25E3A]" />
+                <button
+                  type="button"
+                  onClick={() => setRoomCount(Math.max(1, roomCount - 1))}
+                  className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
+                >
+                  -
+                </button>
+                <span className="font-mono tabular-nums font-bold text-[#1C1917] w-3 text-center">
+                  {roomCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRoomCount(Math.min(5, roomCount + 1))}
+                  className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
+                >
+                  +
+                </button>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-[#C25E3A]" />
+                <button
+                  type="button"
+                  onClick={() => setGuestCount(Math.max(1, guestCount - 1))}
+                  className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
+                >
+                  -
+                </button>
+                <span className="font-mono tabular-nums font-bold text-[#1C1917] w-3 text-center">
+                  {guestCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGuestCount(Math.min(10, guestCount + 1))}
+                  className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
+                >
+                  +
+                </button>
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {CANONICAL_ROOM_TIERS.map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setRoomTier(tier);
+                }}
+                className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                  roomTier === tier
+                    ? 'bg-[#1C1917] text-white shadow-xs'
+                    : 'bg-[#FAF7F2] text-[#57534E] border border-[#E7E0D5] hover:text-[#1C1917]'
+                }`}
+              >
+                {tier}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {!marketActive && !isDiscovering ? (
           /* Calm Warm Luxury Hospitality Empty State */
           <div className="bg-white border border-[#E7E0D5] rounded-2xl p-5 text-center space-y-3.5 shadow-xs">
@@ -297,20 +377,41 @@ export default function GuestMapScreen({
             </div>
             <div className="space-y-1">
               <h3 className="font-serif-display text-xl font-bold text-[#1C1917]">
-                No live partner hotels within {radiusKm} km yet
+                No live {roomTier} rooms within {radiusKm} km yet
               </h3>
               <p className="text-xs text-[#57534E] leading-relaxed max-w-xs mx-auto">
-                InStay activates instantly as soon as a verified partner property opens nearby. Expand your search radius or switch to an active city.
+                Select another room tier above (such as Deluxe), expand your search radius, or switch to an active city.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              {roomTier !== 'Deluxe' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setRoomTier('Deluxe');
+                  }}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1F6F54] hover:bg-[#175742] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99] cursor-pointer"
+                >
+                  <Bed className="w-3.5 h-3.5" />
+                  <span>Switch to Deluxe Tier</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onExpandRadius}
                 className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C25E3A] hover:bg-[#A64B2A] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99] cursor-pointer"
               >
                 <Expand className="w-3.5 h-3.5" />
-                <span>Expand to {radiusKm < 30 ? 30 : radiusKm < 50 ? 50 : 75} km</span>
+                <span>
+                  {radiusKm < 25
+                    ? 'Expand to 25 km'
+                    : radiusKm < 50
+                    ? 'Expand to 50 km'
+                    : radiusKm < 75
+                    ? 'Expand to 75 km'
+                    : 'Reset to 25 km'}
+                </span>
               </button>
               <button
                 type="button"
@@ -386,77 +487,6 @@ export default function GuestMapScreen({
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Canonical Room Tier Selector */}
-            <div className="bg-white border border-[#E7E0D5] rounded-2xl p-3.5 space-y-2.5 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E]">
-                  Room Tier
-                </span>
-                <div className="flex items-center gap-3 text-xs text-[#57534E]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Bed className="w-3.5 h-3.5 text-[#C25E3A]" />
-                    <button
-                      type="button"
-                      onClick={() => setRoomCount(Math.max(1, roomCount - 1))}
-                      className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
-                    >
-                      -
-                    </button>
-                    <span className="font-mono tabular-nums font-bold text-[#1C1917] w-3 text-center">
-                      {roomCount}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setRoomCount(Math.min(5, roomCount + 1))}
-                      className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
-                    >
-                      +
-                    </button>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#C25E3A]" />
-                    <button
-                      type="button"
-                      onClick={() => setGuestCount(Math.max(1, guestCount - 1))}
-                      className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
-                    >
-                      -
-                    </button>
-                    <span className="font-mono tabular-nums font-bold text-[#1C1917] w-3 text-center">
-                      {guestCount}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setGuestCount(Math.min(10, guestCount + 1))}
-                      className="w-6 h-6 rounded-md bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] font-bold"
-                    >
-                      +
-                    </button>
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                {CANONICAL_ROOM_TIERS.map((tier) => (
-                  <button
-                    key={tier}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setRoomTier(tier);
-                    }}
-                    className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                      roomTier === tier
-                        ? 'bg-[#1C1917] text-white shadow-xs'
-                        : 'bg-[#FAF7F2] text-[#57534E] border border-[#E7E0D5] hover:text-[#1C1917]'
-                    }`}
-                  >
-                    {tier}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* 60-Second Reverse Auction Bid Builder (₹1,200 – ₹7,800) */}

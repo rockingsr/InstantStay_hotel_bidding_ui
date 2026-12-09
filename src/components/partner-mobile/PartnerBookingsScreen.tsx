@@ -176,19 +176,31 @@ export default function PartnerBookingsScreen({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 px-4 py-2.5 bg-white border-b border-[#E7E0D5]">
-        {(['today', 'upcoming', 'past'] as const).map((f) => (
+      <div
+        role="tablist"
+        aria-label="Booking filter tabs"
+        className="flex gap-2 px-4 py-2.5 bg-white border-b border-[#E7E0D5]"
+      >
+        {(
+          [
+            { id: 'today', label: 'Today' },
+            { id: 'upcoming', label: 'Upcoming' },
+            { id: 'past', label: 'Past' },
+          ] as const
+        ).map((tab) => (
           <button
-            key={f}
+            key={tab.id}
+            role="tab"
+            aria-selected={filter === tab.id}
             type="button"
-            onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition border ${
-              filter === f
+            onClick={() => setFilter(tab.id)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition border ${
+              filter === tab.id
                 ? 'bg-[#C25E3A] text-white border-[#C25E3A]'
                 : 'bg-[#FAF7F2] text-[#57534E] border-[#E7E0D5]'
             }`}
           >
-            {f}
+            {tab.label}
           </button>
         ))}
       </div>

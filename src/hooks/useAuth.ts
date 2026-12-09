@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useSyncExternalStore } from 'react';
+import { decodeJwtRole, isJwtExpired } from '@/config/api';
 
 type TokenType = string | null;
 
@@ -13,12 +14,46 @@ interface AuthSnapshot {
 const listeners = new Set<() => void>();
 
 function readSnapshot(): AuthSnapshot {
+  let guestToken = sessionStorage.getItem('instay_guest_token');
+  let partnerToken = sessionStorage.getItem('instay_partner_token');
+  const partnerPhone = sessionStorage.getItem('instay_partner_phone');
+  const partnerPropertyId = sessionStorage.getItem('instay_partner_property_id');
+  let adminToken = sessionStorage.getItem('instay_admin_token');
+
+  if (guestToken && isJwtExpired(guestToken)) {
+    sessionStorage.removeItem('instay_guest_token');
+    guestToken = null;
+  }
+
+  if (partnerToken) {
+    if (isJwtExpired(partnerToken)) {
+      sessionStorage.removeItem('instay_partner_token');
+      partnerToken = null;
+    } else if (decodeJwtRole(partnerToken) === 'GUEST') {
+      // Never allow a guest JWT to remain in instay_partner_token
+      if (!guestToken) {
+        sessionStorage.setItem('instay_guest_token', partnerToken);
+        if (partnerPhone && !sessionStorage.getItem('instay_guest_phone')) {
+          sessionStorage.setItem('instay_guest_phone', partnerPhone);
+        }
+        guestToken = partnerToken;
+      }
+      sessionStorage.removeItem('instay_partner_token');
+      partnerToken = null;
+    }
+  }
+
+  if (adminToken && isJwtExpired(adminToken)) {
+    sessionStorage.removeItem('instay_admin_token');
+    adminToken = null;
+  }
+
   return {
-    guestToken: sessionStorage.getItem('instay_guest_token'),
-    partnerToken: sessionStorage.getItem('instay_partner_token'),
-    partnerPhone: sessionStorage.getItem('instay_partner_phone'),
-    partnerPropertyId: sessionStorage.getItem('instay_partner_property_id'),
-    adminToken: sessionStorage.getItem('instay_admin_token'),
+    guestToken,
+    partnerToken,
+    partnerPhone,
+    partnerPropertyId,
+    adminToken,
   };
 }
 
@@ -80,7 +115,12 @@ export function useAuth() {
 
   const loginPartner = useCallback(
     (token: string, phone?: string, propertyId?: string) => {
-      sessionStorage.setItem('instay_partner_token', token);
+      if (decodeJwtRole(token) === 'GUEST') {
+        sessionStorage.setItem('instay_guest_token', token);
+        if (phone) sessionStorage.setItem('instay_guest_phone', phone);
+      } else {
+        sessionStorage.setItem('instay_partner_token', token);
+      }
       if (phone) sessionStorage.setItem('instay_partner_phone', phone);
       if (propertyId) sessionStorage.setItem('instay_partner_property_id', propertyId);
       notifyListeners();

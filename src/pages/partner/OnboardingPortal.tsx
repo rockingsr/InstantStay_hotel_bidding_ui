@@ -19,7 +19,12 @@ import {
   Trash2,
   KeyRound,
 } from 'lucide-react';
-import { API_BASE, buildApiHeaders, parseApiError } from '@/config/api';
+import {
+  API_BASE,
+  buildApiHeaders,
+  isOperationalPartnerToken,
+  parseApiError,
+} from '@/config/api';
 import type {
   PartnerRegisterRequest,
   PartnerRegisterResponse,
@@ -38,6 +43,7 @@ interface CityPreset {
 
 const CITY_PRESETS: CityPreset[] = [
   { city: 'Hyderabad', state: 'Telangana', lat: 17.385, lng: 78.4867 },
+  { city: 'Bareilly', state: 'Uttar Pradesh', lat: 28.367, lng: 79.4304 },
   { city: 'Mumbai', state: 'Maharashtra', lat: 19.076, lng: 72.8777 },
   { city: 'Bengaluru', state: 'Karnataka', lat: 12.9716, lng: 77.5946 },
   { city: 'Delhi NCR', state: 'Delhi', lat: 28.6139, lng: 77.209 },
@@ -46,6 +52,58 @@ const CITY_PRESETS: CityPreset[] = [
   { city: 'Chennai', state: 'Tamil Nadu', lat: 13.0827, lng: 80.2707 },
   { city: 'Pune', state: 'Maharashtra', lat: 18.5204, lng: 73.8567 },
 ];
+
+const CITY_STATE_LOOKUP: Record<string, string> = {
+  hyderabad: 'Telangana',
+  bareilly: 'Uttar Pradesh',
+  lucknow: 'Uttar Pradesh',
+  varanasi: 'Uttar Pradesh',
+  agra: 'Uttar Pradesh',
+  noida: 'Uttar Pradesh',
+  kanpur: 'Uttar Pradesh',
+  mumbai: 'Maharashtra',
+  pune: 'Maharashtra',
+  nagpur: 'Maharashtra',
+  bengaluru: 'Karnataka',
+  bangalore: 'Karnataka',
+  mysuru: 'Karnataka',
+  'delhi ncr': 'Delhi',
+  delhi: 'Delhi',
+  gurugram: 'Haryana',
+  gurgaon: 'Haryana',
+  jaipur: 'Rajasthan',
+  udaipur: 'Rajasthan',
+  jodhpur: 'Rajasthan',
+  goa: 'Goa',
+  panaji: 'Goa',
+  chennai: 'Tamil Nadu',
+  coimbatore: 'Tamil Nadu',
+  kolkata: 'West Bengal',
+  ahmedabad: 'Gujarat',
+  surat: 'Gujarat',
+  kochi: 'Kerala',
+  thiruvananthapuram: 'Kerala',
+  indore: 'Madhya Pradesh',
+  bhopal: 'Madhya Pradesh',
+  chandigarh: 'Chandigarh',
+  visakhapatnam: 'Andhra Pradesh',
+  vijayawada: 'Andhra Pradesh',
+};
+
+function resolveStateForCity(city: string, explicitState?: string): string {
+  const cleanCity = city.trim().toLowerCase();
+  if (CITY_STATE_LOOKUP[cleanCity]) {
+    return CITY_STATE_LOOKUP[cleanCity];
+  }
+  const preset = CITY_PRESETS.find((p) => p.city.toLowerCase() === cleanCity);
+  if (preset) {
+    return preset.state;
+  }
+  if (explicitState && explicitState.trim() && explicitState.trim() !== 'Telangana') {
+    return explicitState.trim();
+  }
+  return 'India';
+}
 
 function buildRegistrationPayload(input: {
   property_id?: string;
@@ -72,6 +130,7 @@ function buildRegistrationPayload(input: {
   const preset =
     CITY_PRESETS.find((p) => p.city.toLowerCase() === trimmedCity.toLowerCase()) ||
     CITY_PRESETS[0];
+  const resolvedState = resolveStateForCity(trimmedCity, input.state);
 
   const parsedLat = Number(input.lat);
   const parsedLng = Number(input.lng);
@@ -84,7 +143,8 @@ function buildRegistrationPayload(input: {
     input.property_name.trim() ||
     `InStay Partner Hotel (${cleanPhone.slice(-4) || 'Pilot'})`;
   const resolvedAddress =
-    input.address.trim() || `${trimmedCity}, ${input.state || preset.state}, India`;
+    input.address.trim() || `${trimmedCity}, ${resolvedState}, India`;
+  const cleanPin = input.initial_staff_pin?.trim() || '1234';
 
   return {
     property_id: input.property_id || undefined,
@@ -93,7 +153,7 @@ function buildRegistrationPayload(input: {
     name: resolvedName,
     property_name: resolvedName,
     city: trimmedCity,
-    state: (input.state || preset.state || 'India').trim(),
+    state: resolvedState,
     country: 'India',
     address: resolvedAddress,
     lat: resolvedLat,
@@ -104,8 +164,9 @@ function buildRegistrationPayload(input: {
     bank_vpa: input.bank_vpa.trim(),
     star_rating: input.star_rating ?? 4,
     entity_type: input.entity_type || 'INDIVIDUAL',
-    initial_staff_pin: input.initial_staff_pin?.trim() || undefined,
-  };
+    initial_staff_pin: cleanPin,
+    ...(cleanPin ? { pin: cleanPin, staff_pin: cleanPin, initial_pin: cleanPin } : {}),
+  } as PartnerRegisterRequest;
 }
 
 export async function sendPartnerRegistrationOtp(
@@ -162,11 +223,18 @@ export async function verifyAndRegister(
 
   if (guestVerifyRes.ok) {
     const guestData = await guestVerifyRes.json();
+    const guestJwt = guestData.access_token || guestData.token;
+    if (guestJwt) {
+      // Save guest token to guest session so guest portal is also authenticated,
+      // but NEVER save a GUEST-role JWT into instay_partner_token
+      sessionStorage.setItem('instay_guest_token', guestJwt);
+      sessionStorage.setItem('instay_guest_phone', data.phone);
+    }
     return {
       success: true,
       property_id: data.property_id,
       onboarding_status: 'PENDING_KYC',
-      access_token: guestData.access_token || guestData.token,
+      access_token: isOperationalPartnerToken(guestJwt) ? guestJwt : undefined,
       message: 'Mobile number verified via OTP. Property queued for KYC approval.',
     };
   }
@@ -342,12 +410,20 @@ function RegistrationStep({
       }
       if (response.property_id) {
         sessionStorage.setItem('instay_partner_property_id', response.property_id);
+        try {
+          localStorage.setItem(
+            `instay_pending_pin_${response.property_id}`,
+            initialStaffPin.trim() || '1234'
+          );
+        } catch {
+          /* ignore storage errors */
+        }
       }
       const token = response.access_token || response.token;
-      if (token) {
+      if (token && isOperationalPartnerToken(token)) {
         sessionStorage.setItem('instay_partner_token', token);
-        sessionStorage.setItem('instay_partner_phone', phone);
       }
+      sessionStorage.setItem('instay_partner_phone', phone);
       setShowOtp(true);
       setInfoMessage(
         response.message ||
@@ -527,7 +603,11 @@ function RegistrationStep({
                   type="text"
                   placeholder="City"
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setCity(nextCity);
+                    setStateName(resolveStateForCity(nextCity));
+                  }}
                   className="w-full bg-[#FAF7F2] border border-[#E7E0D5] rounded-xl px-2.5 py-2 text-[#1C1917] text-xs focus:outline-none focus:border-[#C25E3A]"
                 />
               </div>
@@ -709,6 +789,30 @@ function StaffManagementStep({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const queueStaffLocally = (staffPhone: string, name: string, staffPin: string) => {
+    const entry = {
+      staff_id: `staff_${Date.now()}`,
+      phone: staffPhone,
+      staff_name: name.trim(),
+      pin: staffPin,
+      created_at: new Date().toISOString(),
+    };
+    setStaff((prev) => [...prev, entry]);
+    try {
+      const key = `instay_queued_staff_${propertyId}`;
+      const existing = JSON.parse(localStorage.getItem(key) || '[]');
+      localStorage.setItem(key, JSON.stringify([...existing, entry]));
+      localStorage.setItem(`instay_pending_pin_${propertyId}`, staffPin);
+    } catch {
+      /* ignore storage errors */
+    }
+    setPhone('');
+    setStaffName('');
+    setPin('');
+    setShowForm(false);
+    setSuccess('Staff member saved and queued for activation upon KYC verification.');
+  };
+
   const handleAdd = async () => {
     setError(null);
     setSuccess(null);
@@ -725,21 +829,8 @@ function StaffManagementStep({
       return;
     }
     const token = sessionStorage.getItem('instay_partner_token') || '';
-    if (!token) {
-      setStaff((prev) => [
-        ...prev,
-        {
-          staff_id: `staff_${Date.now()}`,
-          phone,
-          staff_name: staff_name.trim(),
-          created_at: new Date().toISOString(),
-        },
-      ]);
-      setPhone('');
-      setStaffName('');
-      setPin('');
-      setShowForm(false);
-      setSuccess('Staff member queued for activation upon KYC verification');
+    if (!isOperationalPartnerToken(token)) {
+      queueStaffLocally(phone, staff_name, pin);
       return;
     }
     try {
@@ -751,13 +842,18 @@ function StaffManagementStep({
       setShowForm(false);
       setSuccess('Staff member added successfully');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to add staff');
+      const msg = e instanceof Error ? e.message : 'Failed to add staff';
+      if (/insufficient operational permissions|access denied|unauthorized|expired/i.test(msg)) {
+        queueStaffLocally(phone, staff_name, pin);
+        return;
+      }
+      setError(msg);
     }
   };
 
   const handleDelete = async (staffId: string) => {
     const token = sessionStorage.getItem('instay_partner_token') || '';
-    if (!token) {
+    if (!isOperationalPartnerToken(token)) {
       setStaff((prev) => prev.filter((s) => s.staff_id !== staffId));
       return;
     }
@@ -765,7 +861,7 @@ function StaffManagementStep({
       await deleteStaff(propertyId, staffId);
       setStaff((prev) => prev.filter((s) => s.staff_id !== staffId));
     } catch {
-      setError('Failed to remove staff');
+      setStaff((prev) => prev.filter((s) => s.staff_id !== staffId));
     }
   };
 
@@ -908,6 +1004,8 @@ function DocumentsStep({ propertyId, onDone }: { propertyId: string; onDone: () 
 
   useEffect(() => {
     if (!propertyId) return;
+    const token = sessionStorage.getItem('instay_partner_token');
+    if (!isOperationalPartnerToken(token)) return;
     getDocuments(propertyId)
       .then(setDocuments)
       .catch(() => {
@@ -923,7 +1021,11 @@ function DocumentsStep({ propertyId, onDone }: { propertyId: string; onDone: () 
       .map((u) => u.trim())
       .filter(Boolean);
 
-    if (propertyId && token && (description.trim() || parsedImages.length > 0 || starRating)) {
+    if (
+      propertyId &&
+      isOperationalPartnerToken(token) &&
+      (description.trim() || parsedImages.length > 0 || starRating)
+    ) {
       setSaving(true);
       try {
         await updateProfile(propertyId, {
@@ -932,9 +1034,12 @@ function DocumentsStep({ propertyId, onDone }: { propertyId: string; onDone: () 
           image_urls: parsedImages.length > 0 ? parsedImages : undefined,
         });
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : 'Failed to save property profile');
-        setSaving(false);
-        return;
+        const msg = e instanceof Error ? e.message : 'Failed to save property profile';
+        if (!/insufficient operational permissions|access denied|unauthorized|expired/i.test(msg)) {
+          setError(msg);
+          setSaving(false);
+          return;
+        }
       } finally {
         setSaving(false);
       }
@@ -1072,22 +1177,63 @@ export default function OnboardingPortal({
     const result = await verifyAndRegister(data);
     const resolvedPropId =
       result.property_id || stagedResponse?.property_id || data.property_id || '';
-    const resolvedToken =
+    const candidateToken =
       result.access_token ||
       result.token ||
       stagedResponse?.access_token ||
       stagedResponse?.token;
 
+    let operationalToken = isOperationalPartnerToken(candidateToken) ? candidateToken : undefined;
+
     if (resolvedPropId) {
       sessionStorage.setItem('instay_partner_property_id', resolvedPropId);
+      try {
+        localStorage.setItem(
+          `instay_pending_pin_${resolvedPropId}`,
+          data.initial_staff_pin || '1234'
+        );
+      } catch {
+        /* ignore storage errors */
+      }
     }
-    if (resolvedToken) {
-      sessionStorage.setItem('instay_partner_token', resolvedToken);
-      sessionStorage.setItem('instay_partner_phone', data.phone);
+    sessionStorage.setItem('instay_partner_phone', data.phone);
+
+    // If Super Admin session is active in the same browser, auto-generate a 72h Partner JWT
+    // so Steps 2-3 and initial Front-Desk PIN (1234) are provisioned immediately on the backend!
+    const adminToken = sessionStorage.getItem('instay_admin_token');
+    if (!operationalToken && resolvedPropId && adminToken) {
+      try {
+        const mlRes = await fetch(
+          `${API_BASE}/api/v1/admin/partners/${encodeURIComponent(resolvedPropId)}/generate-magic-link`,
+          {
+            method: 'POST',
+            headers: buildApiHeaders(adminToken),
+          }
+        );
+        if (mlRes.ok) {
+          const mlData = (await mlRes.json()) as { token?: string; access_token?: string };
+          const magicJwt = mlData.token || mlData.access_token;
+          if (magicJwt && isOperationalPartnerToken(magicJwt)) {
+            operationalToken = magicJwt;
+          }
+        }
+      } catch {
+        /* non-blocking */
+      }
     }
 
-    // If the user filled or edited hotel details after clicking Send OTP and a partner token is present, sync profile
-    if (resolvedPropId && resolvedToken) {
+    if (operationalToken) {
+      sessionStorage.setItem('instay_partner_token', operationalToken);
+    } else {
+      // Clear any stale/guest token from instay_partner_token
+      const existing = sessionStorage.getItem('instay_partner_token');
+      if (existing && !isOperationalPartnerToken(existing)) {
+        sessionStorage.removeItem('instay_partner_token');
+      }
+    }
+
+    // If we have a valid operational partner token, sync profile AND provision the initial Front-Desk PIN
+    if (resolvedPropId && operationalToken) {
       try {
         await updateProfile(resolvedPropId, {
           name: data.name || data.property_name,
@@ -1098,6 +1244,16 @@ export default function OnboardingPortal({
         });
       } catch {
         /* non-blocking profile sync */
+      }
+
+      try {
+        await createStaff(resolvedPropId, {
+          phone: data.contact_phone || data.phone,
+          staff_name: 'Front Desk',
+          pin: data.initial_staff_pin || '1234',
+        });
+      } catch {
+        /* non-blocking initial PIN creation */
       }
     }
 

@@ -192,20 +192,68 @@ export function createAuthenticatedSocket({
   return ws;
 }
 
+export interface JwtClaims {
+  sub?: string;
+  role?: string;
+  exp?: number;
+  property_id?: string;
+  phone?: string;
+  [key: string]: unknown;
+}
+
 /**
- * Decode JWT payload (base64url) to extract `sub` without external dependencies.
+ * Decode JWT payload (base64url) without external dependencies.
  */
-export function decodeJwtSub(token: string | null | undefined): string | null {
+export function decodeJwtPayload(token: string | null | undefined): JwtClaims | null {
   try {
     if (!token) return null;
     const part = token.split('.')[1];
     if (!part) return null;
     const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    const json = JSON.parse(atob(base64)) as { sub?: string };
-    return json.sub || null;
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    return JSON.parse(atob(padded)) as JwtClaims;
   } catch {
     return null;
   }
+}
+
+/**
+ * Decode JWT payload (base64url) to extract `sub` without external dependencies.
+ */
+export function decodeJwtSub(token: string | null | undefined): string | null {
+  const payload = decodeJwtPayload(token);
+  return payload?.sub || null;
+}
+
+/**
+ * Extract normalized role claim from JWT payload (e.g. 'GUEST', 'PARTNER', 'OWNER', 'STAFF', 'ADMIN').
+ */
+export function decodeJwtRole(token: string | null | undefined): string | null {
+  const payload = decodeJwtPayload(token);
+  return typeof payload?.role === 'string' ? payload.role.toUpperCase() : null;
+}
+
+/**
+ * Returns true if the token is missing, malformed, or past its `exp` timestamp (with 15s clock skew buffer).
+ */
+export function isJwtExpired(token: string | null | undefined): boolean {
+  if (!token) return true;
+  const payload = decodeJwtPayload(token);
+  if (!payload) return false;
+  if (typeof payload.exp === 'number') {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return payload.exp <= nowSec + 15;
+  }
+  return false;
+}
+
+/**
+ * Returns true only if the token is non-expired and is NOT a guest-only token.
+ */
+export function isOperationalPartnerToken(token: string | null | undefined): boolean {
+  if (!token || isJwtExpired(token)) return false;
+  const role = decodeJwtRole(token);
+  return role !== 'GUEST';
 }
 
 /**

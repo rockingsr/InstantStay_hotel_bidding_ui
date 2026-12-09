@@ -19,13 +19,15 @@ interface FinanceDashboardProps {
   token: string;
 }
 
-export const formatPaise = (p: number): string => {
-  const inr = p / 100;
+export const formatPaise = (p?: number | null): string => {
+  const safePaise = typeof p === 'number' && Number.isFinite(p) ? p : 0;
+  const inr = safePaise / 100;
   return inr.toLocaleString('en-IN', { maximumFractionDigits: 0 });
 };
 
-export const formatPaiseCompact = (p: number): string => {
-  const inr = p / 100;
+export const formatPaiseCompact = (p?: number | null): string => {
+  const safePaise = typeof p === 'number' && Number.isFinite(p) ? p : 0;
+  const inr = safePaise / 100;
   if (inr >= 10000000) return `₹${(inr / 10000000).toFixed(1)}Cr`;
   if (inr >= 100000) return `₹${(inr / 100000).toFixed(1)}L`;
   if (inr >= 1000) return `₹${(inr / 1000).toFixed(1)}K`;
@@ -53,7 +55,41 @@ export default function FinanceDashboard({ token }: FinanceDashboardProps) {
 
       if (metricsRes.ok) {
         const data = await metricsRes.json();
-        setMetrics(data.summary || data);
+        const raw = (data.summary || data || {}) as Record<string, unknown>;
+        const toPaise = (paiseField: unknown, inrField?: unknown): number => {
+          if (typeof paiseField === 'number' && Number.isFinite(paiseField)) return paiseField;
+          if (typeof inrField === 'number' && Number.isFinite(inrField)) return Math.round(inrField * 100);
+          return 0;
+        };
+        setMetrics({
+          total_gmv_paise: toPaise(raw.total_gmv_paise, raw.total_gmv),
+          total_platform_commission_paise: toPaise(
+            raw.total_platform_commission_paise ?? raw.commission_paise,
+            raw.total_platform_commission ?? raw.commission,
+          ),
+          total_gst_collected_paise: toPaise(
+            raw.total_gst_collected_paise ?? raw.gst_collected_paise,
+            raw.total_gst_collected ?? raw.gst_collected,
+          ),
+          total_hotel_payouts_paise: toPaise(
+            raw.total_hotel_payouts_paise ?? raw.hotel_payouts_paise,
+            raw.total_hotel_payouts ?? raw.hotel_payouts,
+          ),
+          total_tcs_deducted_paise: toPaise(
+            raw.total_tcs_deducted_paise,
+            raw.total_tcs_deducted,
+          ),
+          total_tds_deducted_paise: toPaise(
+            raw.total_tds_deducted_paise,
+            raw.total_tds_deducted,
+          ),
+          pending_payouts_paise: toPaise(raw.pending_payouts_paise, raw.pending_payouts),
+          total_refunds_paise: toPaise(raw.total_refunds_paise, raw.total_refunds),
+          total_bookings: Number(raw.total_bookings ?? 0) || 0,
+          completed_bookings: Number(raw.completed_bookings ?? 0) || 0,
+          cancelled_bookings: Number(raw.cancelled_bookings ?? 0) || 0,
+          avg_booking_value_paise: toPaise(raw.avg_booking_value_paise, raw.avg_booking_value),
+        });
       }
       if (revenueRes.ok) {
         const data = await revenueRes.json();
@@ -266,20 +302,42 @@ export default function FinanceDashboard({ token }: FinanceDashboardProps) {
             </thead>
             <tbody className="divide-y divide-[#F3EDE3]">
               {[...zoneRevenue]
-                .sort((a, b) => b.gmv_paise - a.gmv_paise)
-                .map((z) => (
-                  <tr key={z.zone_id} className="hover:bg-[#FAF7F2]/60 transition">
-                    <td className="py-3 px-4 text-[#1C1917] font-semibold font-sans">{z.city_name}</td>
-                    <td className="py-3 px-4 text-[#57534E] text-right">{z.active_properties}</td>
-                    <td className="py-3 px-4 text-[#57534E] text-right">{z.bookings_count}</td>
-                    <td className="py-3 px-4 text-[#1C1917] text-right font-semibold">
-                      ₹{formatPaise(z.gmv_paise)}
-                    </td>
-                    <td className="py-3 px-4 text-[#1F6F54] text-right font-semibold">
-                      ₹{formatPaise(z.commission_paise)}
-                    </td>
-                  </tr>
-                ))}
+                .sort((a, b) => (b.gmv_paise || 0) - (a.gmv_paise || 0))
+                .map((z) => {
+                  const rawZ = z as unknown as Record<string, unknown>;
+                  const activeHotels = Number(
+                    z.active_properties ??
+                      rawZ.active_hotels ??
+                      rawZ.active_hotels_count ??
+                      rawZ.total_hotels ??
+                      0,
+                  );
+                  const bookingsCount = Number(
+                    z.bookings_count ?? rawZ.total_bookings ?? rawZ.bookings ?? 0,
+                  );
+                  const gmvPaise = Number(
+                    z.gmv_paise ?? (typeof rawZ.gmv === 'number' ? rawZ.gmv * 100 : 0),
+                  );
+                  const commissionPaise = Number(
+                    z.commission_paise ??
+                      (typeof rawZ.commission === 'number' ? rawZ.commission * 100 : 0),
+                  );
+                  return (
+                    <tr key={z.zone_id || z.city_name} className="hover:bg-[#FAF7F2]/60 transition">
+                      <td className="py-3 px-4 text-[#1C1917] font-semibold font-sans">
+                        {z.city_name}
+                      </td>
+                      <td className="py-3 px-4 text-[#57534E] text-right">{activeHotels}</td>
+                      <td className="py-3 px-4 text-[#57534E] text-right">{bookingsCount}</td>
+                      <td className="py-3 px-4 text-[#1C1917] text-right font-semibold">
+                        ₹{formatPaise(gmvPaise)}
+                      </td>
+                      <td className="py-3 px-4 text-[#1F6F54] text-right font-semibold">
+                        ₹{formatPaise(commissionPaise)}
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </div>
@@ -400,7 +458,7 @@ export default function FinanceDashboard({ token }: FinanceDashboardProps) {
               Total GMV
             </span>
             <div className="text-lg font-bold text-[#1C1917] mt-1 flex items-center gap-1.5">
-              <IndianRupee className="w-4 h-4 text-[#57534E]" />
+              <CreditCard className="w-4 h-4 text-[#57534E]" />
               {formatPaiseCompact(metrics.total_gmv_paise)}
             </div>
           </div>

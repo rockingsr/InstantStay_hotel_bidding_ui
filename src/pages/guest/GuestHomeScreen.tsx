@@ -23,7 +23,7 @@ const AMENITY_ICONS: Record<string, typeof Sparkles> = {
   gym: Bed,
 };
 
-async function searchHotels(params: HotelSearchParams): Promise<HotelSearchResult> {
+async function searchHotels(params: HotelSearchParams): Promise<Property[]> {
   const qs = new URLSearchParams();
   if (params.query) qs.set('query', params.query);
   if (params.area) qs.set('area', params.area);
@@ -34,11 +34,56 @@ async function searchHotels(params: HotelSearchParams): Promise<HotelSearchResul
   if (params.page) qs.set('page', String(params.page));
   if (params.limit) qs.set('limit', String(params.limit));
 
-  const res = await fetch(`${API_BASE}/api/v1/hotels?${qs}`, {
+  const queryString = qs.toString();
+  const res = await fetch(`${API_BASE}/api/v1/hotels${queryString ? `?${queryString}` : ''}`, {
     headers: buildApiHeaders(),
   });
   if (!res.ok) throw new Error(await parseApiError(res, `Search failed (${res.status})`));
-  return res.json();
+  const data = (await res.json()) as HotelSearchResult & {
+    hotels?: Property[];
+    properties?: Property[];
+  };
+  const list =
+    data.hotels ??
+    data.results ??
+    data.properties ??
+    (Array.isArray(data) ? (data as Property[]) : []);
+
+  // If a query string was provided and backend returned 0 results (or unfiltered list),
+  // also check client-side case-insensitive match against all active hotels
+  if (params.query && params.query.trim()) {
+    const q = params.query.trim().toLowerCase();
+    const filterByQuery = (items: Property[]) =>
+      items.filter((h) => {
+        const hay = `${h.name || ''} ${h.city || ''} ${h.address || ''} ${h.property_id || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+    if (list.length > 0) {
+      const matched = filterByQuery(list);
+      return matched.length > 0 ? matched : list;
+    }
+
+    // Fallback: fetch all active hotels and match client-side by name/city/address
+    const allRes = await fetch(`${API_BASE}/api/v1/hotels`, {
+      headers: buildApiHeaders(),
+    });
+    if (allRes.ok) {
+      const allData = (await allRes.json()) as {
+        hotels?: Property[];
+        results?: Property[];
+        properties?: Property[];
+      };
+      const allList =
+        allData.hotels ??
+        allData.results ??
+        allData.properties ??
+        (Array.isArray(allData) ? (allData as Property[]) : []);
+      return filterByQuery(allList);
+    }
+  }
+
+  return list;
 }
 
 function StarRating({ rating, count }: { rating: number; count?: number }) {
@@ -254,9 +299,9 @@ export default function GuestHomeScreen({ onSelectHotel, onBack }: GuestHomeScre
     setLoading(true);
     setError(null);
     try {
-      const data = await searchHotels(params);
-      setResults(data.results ?? []);
-      setHasSearched(true);
+      const list = await searchHotels(params);
+      setResults(list);
+      setHasSearched(Boolean(params.query?.trim()) || list.length > 0);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Search failed');
       setResults([]);
@@ -267,14 +312,14 @@ export default function GuestHomeScreen({ onSelectHotel, onBack }: GuestHomeScre
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!query.trim()) {
-      setHasSearched(false);
-      setResults([]);
+    const trimmed = query.trim();
+    if (!trimmed) {
+      performSearch(searchParams);
       return;
     }
     debounceRef.current = setTimeout(() => {
-      performSearch({ ...searchParams, query: query.trim() });
-    }, 350);
+      performSearch({ ...searchParams, query: trimmed });
+    }, 250);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };

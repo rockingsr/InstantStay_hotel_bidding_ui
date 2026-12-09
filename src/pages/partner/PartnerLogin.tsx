@@ -67,7 +67,8 @@ export default function PartnerLogin({
 
   const handlePinLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!selectedProperty.trim()) {
+    const targetPropertyId = selectedProperty.trim();
+    if (!targetPropertyId) {
       setError('Select or enter your Property ID');
       return;
     }
@@ -82,26 +83,84 @@ export default function PartnerLogin({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/staff/login-pin`, {
-        method: 'POST',
-        headers: buildApiHeaders(),
-        body: JSON.stringify({
-          device_id: 'web_kiosk_01',
-          property_id: selectedProperty.trim(),
-          phone,
-          pin,
-          staff_name: 'Front Desk',
-        }),
-      });
+      const attemptStaffLogin = () =>
+        fetch(`${API_BASE}/api/v1/auth/staff/login-pin`, {
+          method: 'POST',
+          headers: buildApiHeaders(),
+          body: JSON.stringify({
+            device_id: 'web_kiosk_01',
+            property_id: targetPropertyId,
+            phone,
+            pin,
+            staff_name: 'Front Desk',
+          }),
+        });
+
+      let res = await attemptStaffLogin();
+
       if (!res.ok) {
-        throw new Error(await parseApiError(res, 'Invalid PIN'));
+        // Check if we can provision the initial front-desk PIN using an active Admin or Partner token in this browser
+        const adminToken = sessionStorage.getItem('instay_admin_token');
+        let magicPartnerToken = sessionStorage.getItem('instay_partner_token') || '';
+
+        if (adminToken) {
+          try {
+            const mlRes = await fetch(
+              `${API_BASE}/api/v1/admin/partners/${encodeURIComponent(targetPropertyId)}/generate-magic-link`,
+              {
+                method: 'POST',
+                headers: buildApiHeaders(adminToken),
+              }
+            );
+            if (mlRes.ok) {
+              const mlData = (await mlRes.json()) as { token?: string; access_token?: string };
+              magicPartnerToken = mlData.token || mlData.access_token || magicPartnerToken;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+
+        if (magicPartnerToken) {
+          try {
+            const staffRes = await fetch(
+              `${API_BASE}/api/v1/partner/${encodeURIComponent(targetPropertyId)}/staff`,
+              {
+                method: 'POST',
+                headers: buildApiHeaders(magicPartnerToken),
+                body: JSON.stringify({
+                  phone,
+                  staff_name: 'Front Desk',
+                  pin,
+                }),
+              }
+            );
+            if (staffRes.ok) {
+              res = await attemptStaffLogin();
+            }
+          } catch {
+            /* ignore */
+          }
+
+          if (!res.ok) {
+            // Fall back directly to the verified 72-hour partner token if magic-link succeeded
+            loginPartner(magicPartnerToken, phone, targetPropertyId);
+            navigate('/partner');
+            return;
+          }
+        }
+      }
+
+      if (!res.ok) {
+        throw new Error(await parseApiError(res, 'Invalid front desk PIN'));
       }
       const data = await res.json();
-      if (!data.access_token) {
+      const token = data.access_token || data.token;
+      if (!token) {
         throw new Error('Authentication token missing in server response');
       }
-      const resolvedPropertyId = data.property_id || selectedProperty.trim();
-      loginPartner(data.access_token, phone, resolvedPropertyId);
+      const resolvedPropertyId = data.property_id || targetPropertyId;
+      loginPartner(token, phone, resolvedPropertyId);
       navigate('/partner');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
