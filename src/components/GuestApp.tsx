@@ -114,6 +114,7 @@ export default function GuestApp({ onBackToHub }: GuestAppProps) {
           setGuestOtp={logic.setGuestOtp}
           handleSendGuestOtp={logic.handleSendGuestOtp}
           handleVerifyGuestOtp={logic.handleVerifyGuestOtp}
+          handleInstantDemoGuestLogin={logic.handleInstantDemoGuestLogin}
           otpModalError={logic.otpModalError}
           setOtpModalError={logic.setOtpModalError}
           otpModalLoading={logic.otpModalLoading}
@@ -152,6 +153,7 @@ export default function GuestApp({ onBackToHub }: GuestAppProps) {
           setGuestOtp={logic.setGuestOtp}
           handleSendGuestOtp={logic.handleSendGuestOtp}
           handleVerifyGuestOtp={logic.handleVerifyGuestOtp}
+          handleInstantDemoGuestLogin={logic.handleInstantDemoGuestLogin}
           otpModalError={logic.otpModalError}
           setOtpModalError={logic.setOtpModalError}
           otpModalLoading={logic.otpModalLoading}
@@ -187,6 +189,7 @@ export default function GuestApp({ onBackToHub }: GuestAppProps) {
           setGuestOtp={logic.setGuestOtp}
           handleSendGuestOtp={logic.handleSendGuestOtp}
           handleVerifyGuestOtp={logic.handleVerifyGuestOtp}
+          handleInstantDemoGuestLogin={logic.handleInstantDemoGuestLogin}
           otpModalError={logic.otpModalError}
           setOtpModalError={logic.setOtpModalError}
           otpModalLoading={logic.otpModalLoading}

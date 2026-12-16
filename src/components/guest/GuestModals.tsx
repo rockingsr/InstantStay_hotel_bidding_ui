@@ -476,6 +476,7 @@ interface OtpModalProps {
   setGuestOtp: (otp: string) => void;
   handleSendGuestOtp: (e?: React.FormEvent) => Promise<void>;
   handleVerifyGuestOtp: (e?: React.FormEvent) => Promise<void>;
+  handleInstantDemoGuestLogin?: () => Promise<void>;
   otpModalError?: string | null;
   setOtpModalError?: (err: string | null) => void;
   otpModalLoading?: boolean;
@@ -492,6 +493,7 @@ export function OtpModal({
   setGuestOtp,
   handleSendGuestOtp,
   handleVerifyGuestOtp,
+  handleInstantDemoGuestLogin,
   otpModalError,
   setOtpModalError,
   otpModalLoading = false,
@@ -626,6 +628,20 @@ export function OtpModal({
               </button>
             </div>
           </form>
+        )}
+
+        {handleInstantDemoGuestLogin && (
+          <div className="pt-2.5 border-t border-[#E7E0D5]">
+            <button
+              type="button"
+              disabled={otpModalLoading}
+              onClick={handleInstantDemoGuestLogin}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#1F6F54]/10 hover:bg-[#1F6F54]/15 border border-[#1F6F54]/25 text-[#1F6F54] font-semibold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>1-Click Demo Login (9999900001 · OTP 123456)</span>
+            </button>
+          </div>
         )}
       </div>
     </div>

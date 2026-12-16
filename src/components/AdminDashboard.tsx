@@ -2110,6 +2110,20 @@ export default function AdminDashboard({
                 />
               </div>
 
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminEmail('demo.admin@instay.in');
+                    setAdminPassword('InStayDemo@2026');
+                    setAdminTotp('123456');
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-[#1F6F54]/10 hover:bg-[#1F6F54]/15 border border-[#1F6F54]/25 text-[#1F6F54] font-semibold text-xs transition cursor-pointer"
+                >
+                  Fill Demo Super Admin (demo.admin@instay.in · TOTP 123456)
+                </button>
+              </div>
+
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E7E0D5]">
                 <button
                   type="button"

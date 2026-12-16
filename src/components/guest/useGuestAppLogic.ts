@@ -982,6 +982,48 @@ export function useGuestAppLogic() {
     }
   };
 
+  const handleInstantDemoGuestLogin = async () => {
+    const demoPhone = '9999900001';
+    const demoOtp = '123456';
+    setGuestPhone(demoPhone);
+    setGuestOtp(demoOtp);
+    setOtpModalLoading(true);
+    setOtpModalError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/guest/verify-otp`, {
+        method: 'POST',
+        headers: buildApiHeaders(),
+        body: JSON.stringify({ phone: demoPhone, otp: demoOtp }),
+      });
+      if (!res.ok) {
+        throw new Error(await parseApiError(res, 'Demo OTP login failed'));
+      }
+      const data = (await res.json()) as { access_token?: string; token?: string; guest_id?: string };
+      const token = data.access_token || data.token;
+      if (!token) throw new Error('Token missing in server response');
+      if (data.guest_id) {
+        sessionStorage.setItem('instay_guest_id', String(data.guest_id));
+      }
+      sessionStorage.setItem('instay_guest_phone', demoPhone);
+      loginGuest(token);
+      setGuestToken(token);
+      setGuestPhone(demoPhone);
+      setIsGuestLoggedIn(true);
+      setShowOtpModal(false);
+      setOtpStep('phone');
+      setGuestOtp('');
+      setOtpModalError(null);
+      triggerHaptic('success');
+      notify('Signed in with Demo Guest account (+91 9999900001).', 'success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Demo login failed';
+      setOtpModalError(message);
+      notify(message, 'error');
+    } finally {
+      setOtpModalLoading(false);
+    }
+  };
+
   const handleBroadcastBid = async () => {
     if (!isGuestLoggedIn || !guestToken || isJwtExpired(guestToken)) {
       if (guestToken && isJwtExpired(guestToken)) {
@@ -1391,6 +1433,7 @@ export function useGuestAppLogic() {
     wsStatus,
     handleSendGuestOtp,
     handleVerifyGuestOtp,
+    handleInstantDemoGuestLogin,
 
     // Payment / Razorpay Checkout SDK Dual Path
     paymentModalOpen,

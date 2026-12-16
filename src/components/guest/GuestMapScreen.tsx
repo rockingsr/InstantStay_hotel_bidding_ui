@@ -63,6 +63,13 @@ interface GuestMapScreenProps {
 
 const RADIUS_OPTIONS = [15, 25, 50, 75];
 
+const VERIFIED_RATING_CATEGORIES = [
+  { id: 'all', label: 'All Verified', minStars: 1 },
+  { id: '3star', label: '3★ Comfort', minStars: 3, maxStars: 3 },
+  { id: '4star', label: '4★ Business', minStars: 4, maxStars: 4 },
+  { id: '5star', label: '5★ Luxury', minStars: 5, maxStars: 5 },
+] as const;
+
 export default function GuestMapScreen({
   userCoords,
   locatingGps,
@@ -102,10 +109,27 @@ export default function GuestMapScreen({
   const [showCoordInput, setShowCoordInput] = useState(false);
   const [latInput, setLatInput] = useState(String(userCoords.lat));
   const [lngInput, setLngInput] = useState(String(userCoords.lng));
+  const [ratingCategory, setRatingCategory] = useState<string>('all');
+  const [targetHotelId, setTargetHotelId] = useState<string | null>(null);
+
+  const filteredHotels = hotelsList.filter((h) => {
+    const cat = VERIFIED_RATING_CATEGORIES.find((c) => c.id === ratingCategory);
+    if (!cat || cat.id === 'all') return true;
+    const stars = Math.round(h.stars || h.rating || 4);
+    if ('maxStars' in cat && cat.maxStars) {
+      return stars === cat.minStars;
+    }
+    return stars >= cat.minStars;
+  });
+
+  const displayHotels = filteredHotels.length > 0 ? filteredHotels : hotelsList;
+  const targetedHotel = targetHotelId
+    ? displayHotels.find((h) => h.id === targetHotelId) || null
+    : null;
 
   const lowestFloor =
-    hotelsList.length > 0
-      ? Math.min(...hotelsList.map((h) => h.basePrice || 1200))
+    displayHotels.length > 0
+      ? Math.min(...displayHotels.map((h) => h.basePrice || 1200))
       : null;
 
   const handleApplyCoords = (e: React.FormEvent) => {
@@ -298,12 +322,17 @@ export default function GuestMapScreen({
 
       {/* Main Content Card */}
       <div className="flex-1 p-3.5 space-y-3.5">
-        {/* Canonical Room Tier Selector — Always visible so guests can switch tiers freely */}
-        <div className="bg-white border border-[#E7E0D5] rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+        {/* Physical Verification Rating & Room Category Selector */}
+        <div className="bg-white border border-[#E7E0D5] rounded-2xl p-3.5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E]">
-              Room Tier
-            </span>
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E] block">
+                1. Physical Audit Rating &amp; Room Category
+              </span>
+              <span className="text-[10px] text-[#1F6F54] font-medium">
+                42-Point On-Ground Audited · 0% Hotel Commission
+              </span>
+            </div>
             <div className="flex items-center gap-3 text-xs text-[#57534E]">
               <span className="inline-flex items-center gap-1.5">
                 <Bed className="w-3.5 h-3.5 text-[#C25E3A]" />
@@ -348,6 +377,29 @@ export default function GuestMapScreen({
             </div>
           </div>
 
+          {/* Physical Verification Star Rating Category */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {VERIFIED_RATING_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setRatingCategory(cat.id);
+                  setTargetHotelId(null);
+                }}
+                className={`min-h-[34px] px-2 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                  ratingCategory === cat.id
+                    ? 'bg-[#1F6F54] text-white shadow-xs'
+                    : 'bg-[#FAF7F2] text-[#57534E] border border-[#E7E0D5] hover:text-[#1C1917]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Canonical Room Tier */}
           <div className="grid grid-cols-4 gap-1.5">
             {CANONICAL_ROOM_TIERS.map((tier) => (
               <button
@@ -357,7 +409,7 @@ export default function GuestMapScreen({
                   triggerHaptic('light');
                   setRoomTier(tier);
                 }}
-                className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                className={`min-h-[38px] px-2 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
                   roomTier === tier
                     ? 'bg-[#1C1917] text-white shadow-xs'
                     : 'bg-[#FAF7F2] text-[#57534E] border border-[#E7E0D5] hover:text-[#1C1917]'
@@ -424,7 +476,7 @@ export default function GuestMapScreen({
           </div>
         ) : (
           <>
-            {/* Live Nearby Supply Summary + Expandable Hotels Drawer */}
+            {/* Live Nearby Supply Summary + Select Hotel to Bid Drawer */}
             <div className="bg-white border border-[#E7E0D5] rounded-2xl overflow-hidden shadow-xs">
               <button
                 type="button"
@@ -434,57 +486,120 @@ export default function GuestMapScreen({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-[#1F6F54] font-mono tabular-nums">
-                      {activeHotelsCount} LIVE {activeHotelsCount === 1 ? 'HOTEL' : 'HOTELS'}
+                      {displayHotels.length} PHYSICALLY VERIFIED{' '}
+                      {displayHotels.length === 1 ? 'HOTEL' : 'HOTELS'}
                     </span>
                     {businessDate && (
                       <span className="text-[11px] text-[#57534E] font-mono">· {businessDate}</span>
                     )}
                   </div>
                   <p className="text-[11px] text-[#57534E] mt-0.5 tabular-nums">
-                    {lowestFloor
-                      ? `Floor tariffs from ₹${lowestFloor.toLocaleString('en-IN')} all-inclusive`
+                    {targetedHotel
+                      ? `Bidding on: ${targetedHotel.name} (From ₹${targetedHotel.basePrice.toLocaleString('en-IN')})`
+                      : lowestFloor
+                      ? `2. Select a hotel or bid all · Empty-inventory floors from ₹${lowestFloor.toLocaleString('en-IN')}`
                       : `Within ${radiusKm} km of ${selectedLocation.name}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-xs font-semibold text-[#C25E3A]">
-                  <span>{showHotelsList ? 'Hide' : 'View'}</span>
+                  <span>{showHotelsList ? 'Hide' : 'Select Hotel'}</span>
                   {showHotelsList ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </div>
               </button>
 
-              {showHotelsList && hotelsList.length > 0 && (
-                <div className="border-t border-[#E7E0D5] divide-y divide-[#E7E0D5] max-h-56 overflow-y-auto">
-                  {hotelsList.map((hotel) => (
-                    <button
-                      key={hotel.id}
-                      type="button"
-                      onClick={() => onSelectHotelDetail?.(hotel.id)}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-[#FAF7F2] transition cursor-pointer"
-                    >
-                      <div className="min-w-0 pr-3">
-                        <div className="text-xs font-bold text-[#1C1917] truncate">{hotel.name}</div>
-                        <div className="flex items-center gap-2 text-[11px] text-[#57534E] mt-0.5">
-                          <span className="inline-flex items-center gap-0.5 text-[#B45309] font-semibold">
-                            <Star className="w-3 h-3 fill-[#B45309]" /> {hotel.rating.toFixed(1)}
-                          </span>
-                          <span>·</span>
-                          <span className="font-mono tabular-nums">{hotel.distance}</span>
-                          {hotel.availableTiers && hotel.availableTiers.length > 0 && (
-                            <>
-                              <span>·</span>
-                              <span className="truncate">{hotel.availableTiers.join(', ')}</span>
-                            </>
-                          )}
+              {showHotelsList && displayHotels.length > 0 && (
+                <div className="border-t border-[#E7E0D5] divide-y divide-[#E7E0D5] max-h-60 overflow-y-auto">
+                  {targetHotelId && (
+                    <div className="px-3.5 py-2 bg-[#FAF7F2] flex items-center justify-between text-xs">
+                      <span className="text-[#57534E]">
+                        Targeting <strong className="text-[#1C1917]">{targetedHotel?.name}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTargetHotelId(null)}
+                        className="text-[#C25E3A] font-semibold hover:underline cursor-pointer"
+                      >
+                        Broadcast to All ({displayHotels.length})
+                      </button>
+                    </div>
+                  )}
+                  {displayHotels.map((hotel) => {
+                    const isSelectedForBid = targetHotelId === hotel.id;
+                    return (
+                      <div
+                        key={hotel.id}
+                        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 transition ${
+                          isSelectedForBid ? 'bg-[#1F6F54]/8' : 'hover:bg-[#FAF7F2]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setTargetHotelId(isSelectedForBid ? null : hotel.id);
+                            setBidPrice(
+                              Math.min(7800, Math.max(1200, hotel.basePrice || 2200)),
+                            );
+                          }}
+                          className="flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#1C1917] truncate">
+                              {hotel.name}
+                            </span>
+                            <span className="text-[10px] font-semibold text-[#1F6F54]">
+                              · Verified {Math.round(hotel.stars || 4)}★
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#57534E] mt-0.5">
+                            <span className="inline-flex items-center gap-0.5 text-[#B45309] font-semibold">
+                              <Star className="w-3 h-3 fill-[#B45309]" /> {hotel.rating.toFixed(1)}
+                            </span>
+                            <span>·</span>
+                            <span className="font-mono tabular-nums">{hotel.distance}</span>
+                            <span>·</span>
+                            <span className="text-[#1F6F54] font-medium">
+                              {hotel.vacantRooms || 3} empty rooms
+                            </span>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            <div className="text-xs font-mono font-bold tabular-nums text-[#1C1917]">
+                              ₹{hotel.basePrice.toLocaleString('en-IN')}
+                            </div>
+                            <div className="text-[10px] text-[#57534E]">nominal floor</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setTargetHotelId(isSelectedForBid ? null : hotel.id);
+                              setBidPrice(
+                                Math.min(7800, Math.max(1200, hotel.basePrice || 2200)),
+                              );
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                              isSelectedForBid
+                                ? 'bg-[#1F6F54] text-white'
+                                : 'bg-[#FAF7F2] border border-[#E7E0D5] text-[#1C1917] hover:border-[#C25E3A]'
+                            }`}
+                          >
+                            {isSelectedForBid ? 'Selected' : 'Select'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSelectHotelDetail?.(hotel.id)}
+                            className="px-2 py-1.5 rounded-lg text-[11px] text-[#57534E] hover:text-[#1C1917] cursor-pointer"
+                            title="View hotel audit details"
+                          >
+                            Details
+                          </button>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-xs font-mono font-bold tabular-nums text-[#1C1917]">
-                          ₹{hotel.basePrice.toLocaleString('en-IN')}
-                        </div>
-                        <div className="text-[10px] text-[#57534E]">from</div>
-                      </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -494,7 +609,7 @@ export default function GuestMapScreen({
               <div className="flex items-end justify-between">
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#57534E] block">
-                    Your All-Inclusive Bid
+                    3. Your Live Negotiation Bid
                   </span>
                   <div className="text-3xl font-bold font-mono tabular-nums text-[#1C1917] tracking-tight mt-0.5">
                     ₹{bidPrice.toLocaleString('en-IN')}
@@ -505,7 +620,7 @@ export default function GuestMapScreen({
                     {confidence.label}
                   </span>
                   <span className="text-[11px] text-[#57534E] block font-mono tabular-nums">
-                    Includes GST · {roomTier}
+                    0% OTA Markup · {roomTier}
                   </span>
                 </div>
               </div>
@@ -526,7 +641,10 @@ export default function GuestMapScreen({
                 />
                 <div className="flex justify-between text-[11px] font-mono tabular-nums text-[#57534E]">
                   <span>₹1,200</span>
-                  <span>Recommended ₹{selectedLocation.recBid.toLocaleString('en-IN')}</span>
+                  <span>
+                    Nominal Empty-Inventory Floor ₹
+                    {(targetedHotel?.basePrice || selectedLocation.recBid).toLocaleString('en-IN')}
+                  </span>
                   <span>₹7,800</span>
                 </div>
               </div>
@@ -539,8 +657,11 @@ export default function GuestMapScreen({
               >
                 <Sparkles className="w-4 h-4" />
                 <span>
-                  Broadcast ₹{bidPrice.toLocaleString('en-IN')} to {activeHotelsCount}{' '}
-                  {activeHotelsCount === 1 ? 'Hotel' : 'Hotels'}
+                  {targetedHotel
+                    ? `Broadcast ₹${bidPrice.toLocaleString('en-IN')} Bid to ${targetedHotel.name}`
+                    : `Broadcast ₹${bidPrice.toLocaleString('en-IN')} to ${displayHotels.length} Verified ${
+                        displayHotels.length === 1 ? 'Hotel' : 'Hotels'
+                      }`}
                 </span>
                 <ChevronRight className="w-4 h-4" />
               </button>

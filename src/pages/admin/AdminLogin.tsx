@@ -24,16 +24,19 @@ export default function AdminLogin({
   const [notice, setNotice] = useState('');
   const [showTotp, setShowTotp] = useState(true);
 
-  const handleLogin = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const executeAdminLogin = async (
+    targetEmail: string,
+    targetPassword: string,
+    targetTotp: string
+  ) => {
     setLoading(true);
     setError('');
     setNotice('');
     try {
       const payload: Record<string, string> = {
-        email,
-        password,
-        totp_code: showTotp && totp.trim() ? totp.trim() : '000000',
+        email: targetEmail,
+        password: targetPassword,
+        totp_code: targetTotp.trim() ? targetTotp.trim() : '000000',
       };
       const res = await fetch(`${API_BASE}/api/v1/auth/admin/login`, {
         method: 'POST',
@@ -58,13 +61,29 @@ export default function AdminLogin({
       if (!data.access_token) {
         throw new Error('Authentication token missing in server response');
       }
-      loginAdmin(data.access_token, email);
+      loginAdmin(data.access_token, targetEmail);
       navigate('/admin');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    await executeAdminLogin(email, password, showTotp && totp.trim() ? totp.trim() : '000000');
+  };
+
+  const handleDemoAdminLogin = async () => {
+    const demoEmail = 'demo.admin@instay.in';
+    const demoPass = 'InStayDemo@2026';
+    const demoTotp = '123456';
+    setEmail(demoEmail);
+    setPassword(demoPass);
+    setTotp(demoTotp);
+    setShowTotp(true);
+    await executeAdminLogin(demoEmail, demoPass, demoTotp);
   };
 
   const handleBootstrap = async (e: React.FormEvent) => {
@@ -233,16 +252,36 @@ export default function AdminLogin({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('bootstrap');
-                  setError('');
-                }}
-                className="w-full text-xs font-medium text-[#C25E3A] hover:underline py-1.5 transition"
-              >
-                First deployment? Initialize Super Admin (Bootstrap) →
-              </button>
+              <div className="pt-2 border-t border-[#E7E0D5] space-y-2">
+                <div className="p-3 rounded-xl bg-[#1F6F54]/8 border border-[#1F6F54]/20 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#1F6F54] uppercase tracking-wider">
+                      Instant Demo Super Admin
+                    </span>
+                    <span className="font-mono text-[#57534E]">TOTP: 123456</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleDemoAdminLogin}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#1F6F54] hover:bg-[#185943] text-white font-semibold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>1-Click Demo Admin Sign In (demo.admin@instay.in)</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('bootstrap');
+                    setError('');
+                  }}
+                  className="w-full text-xs font-medium text-[#C25E3A] hover:underline py-1.5 transition"
+                >
+                  First deployment? Initialize Super Admin (Bootstrap) →
+                </button>
+              </div>
             </form>
           ) : (
             <form onSubmit={handleBootstrap} className="space-y-4">

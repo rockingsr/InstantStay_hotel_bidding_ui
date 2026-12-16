@@ -47,12 +47,7 @@ export default function GuestLogin({
     }
   };
 
-  const handleVerifyOtp = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (otp.length !== 6) {
-      setError('Enter the 6-digit OTP');
-      return;
-    }
+  const verifyGuestWithCredentials = async (targetPhone: string, targetOtp: string) => {
     setLoading(true);
     setError('');
     setStep('verifying');
@@ -60,7 +55,7 @@ export default function GuestLogin({
       const res = await fetch(`${API_BASE}/api/v1/auth/guest/verify-otp`, {
         method: 'POST',
         headers: buildApiHeaders(),
-        body: JSON.stringify({ phone, otp }),
+        body: JSON.stringify({ phone: targetPhone, otp: targetOtp }),
       });
       if (!res.ok) {
         throw new Error(await parseApiError(res, 'Invalid OTP'));
@@ -72,6 +67,7 @@ export default function GuestLogin({
       if (data.guest_id) {
         sessionStorage.setItem('instay_guest_id', String(data.guest_id));
       }
+      sessionStorage.setItem('instay_guest_phone', targetPhone);
       loginGuest(data.access_token);
       navigate('/guest');
     } catch (err) {
@@ -80,6 +76,23 @@ export default function GuestLogin({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifyOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (otp.length !== 6) {
+      setError('Enter the 6-digit OTP');
+      return;
+    }
+    await verifyGuestWithCredentials(phone, otp);
+  };
+
+  const handleInstantDemoLogin = async () => {
+    const demoPhone = '9999900001';
+    const demoOtp = '123456';
+    setPhone(demoPhone);
+    setOtp(demoOtp);
+    await verifyGuestWithCredentials(demoPhone, demoOtp);
   };
 
   return (
@@ -221,6 +234,18 @@ export default function GuestLogin({
               <button
                 type="button"
                 onClick={() => {
+                  setOtp('123456');
+                  void verifyGuestWithCredentials(phone, '123456');
+                }}
+                disabled={loading}
+                className="w-full py-2.5 px-3 rounded-xl bg-[#1F6F54]/10 hover:bg-[#1F6F54]/15 border border-[#1F6F54]/25 text-[#1F6F54] font-semibold text-xs transition cursor-pointer"
+              >
+                Use Demo OTP (123456) · Instant Verify
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setStep('phone');
                   setOtp('');
                   setError('');
@@ -251,14 +276,32 @@ export default function GuestLogin({
             </p>
           )}
 
-          <div className="pt-3 border-t border-[#E7E0D5]">
+          <div className="pt-3 border-t border-[#E7E0D5] space-y-2.5">
+            <div className="p-3 rounded-xl bg-[#1F6F54]/8 border border-[#1F6F54]/20 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-[#1F6F54] uppercase tracking-wider">
+                  Instant Demo Access
+                </span>
+                <span className="font-mono text-[#57534E]">9999900001 · OTP 123456</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleInstantDemoLogin}
+                disabled={loading}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#1F6F54] hover:bg-[#185943] text-white font-semibold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>1-Click Demo Guest Sign In (Skip SMS)</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 sessionStorage.setItem('instay_guest_browse', '1');
                 navigate('/guest');
               }}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7E0D5] text-[#1C1917] font-semibold text-xs transition flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 px-4 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7E0D5] text-[#1C1917] font-semibold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>Explore Live Map &amp; Hotels First (No Login Needed to Browse)</span>
             </button>

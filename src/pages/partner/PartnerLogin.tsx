@@ -12,6 +12,21 @@ interface PropertyOption {
   onboarding_status?: string;
 }
 
+const DEMO_PARTNER_PROPERTIES: PropertyOption[] = [
+  {
+    property_id: 'prop_bly_01',
+    name: 'Hotel Diplomat',
+    city: 'Bareilly',
+    onboarding_status: 'VERIFIED_PARTNER',
+  },
+  {
+    property_id: 'prop_jpr_01',
+    name: 'Pink City Heritage Inn',
+    city: 'Jaipur',
+    onboarding_status: 'VERIFIED_PARTNER',
+  },
+];
+
 export default function PartnerLogin({
   onBack,
   onBackToHub,
@@ -22,12 +37,12 @@ export default function PartnerLogin({
   const navigate = useNavigate();
   const { partnerToken, loginPartner } = useAuth();
   const [phone, setPhone] = useState(
-    () => sessionStorage.getItem('instay_partner_phone') || ''
+    () => sessionStorage.getItem('instay_partner_phone') || '9999900001'
   );
   const [pin, setPin] = useState('');
-  const [properties, setProperties] = useState<PropertyOption[]>([]);
+  const [properties, setProperties] = useState<PropertyOption[]>(DEMO_PARTNER_PROPERTIES);
   const [selectedProperty, setSelectedProperty] = useState(
-    () => sessionStorage.getItem('instay_partner_property_id') || ''
+    () => sessionStorage.getItem('instay_partner_property_id') || 'prop_bly_01'
   );
   const [loadingProperties, setLoadingProperties] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -46,11 +61,21 @@ export default function PartnerLogin({
           const list: PropertyOption[] = Array.isArray(data)
             ? data
             : data?.properties || [];
-          setProperties(list);
+          const mergedMap = new Map<string, PropertyOption>();
+          for (const demoProp of DEMO_PARTNER_PROPERTIES) {
+            mergedMap.set(demoProp.property_id, demoProp);
+          }
+          for (const item of list) {
+            if (item?.property_id) {
+              mergedMap.set(item.property_id, item);
+            }
+          }
+          const mergedList = Array.from(mergedMap.values());
+          setProperties(mergedList);
           setSelectedProperty((prev) => {
-            if (prev && list.some((p) => p.property_id === prev)) return prev;
+            if (prev && mergedList.some((p) => p.property_id === prev)) return prev;
             if (prev) return prev;
-            return list[0]?.property_id || '';
+            return mergedList[0]?.property_id || 'prop_bly_01';
           });
         }
       } catch {
@@ -65,18 +90,20 @@ export default function PartnerLogin({
     };
   }, [partnerToken]);
 
-  const handlePinLogin = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const targetPropertyId = selectedProperty.trim();
+  const executePinLogin = async (
+    targetPropertyId: string,
+    targetPhone: string,
+    targetPin: string
+  ) => {
     if (!targetPropertyId) {
       setError('Select or enter your Property ID');
       return;
     }
-    if (phone.length !== 10) {
+    if (targetPhone.length !== 10) {
       setError('Enter a valid 10-digit mobile number');
       return;
     }
-    if (pin.length < 4) {
+    if (targetPin.length < 4) {
       setError('Enter your shift PIN or owner PIN');
       return;
     }
@@ -90,8 +117,8 @@ export default function PartnerLogin({
           body: JSON.stringify({
             device_id: 'web_kiosk_01',
             property_id: targetPropertyId,
-            phone,
-            pin,
+            phone: targetPhone,
+            pin: targetPin,
             staff_name: 'Front Desk',
           }),
         });
@@ -99,7 +126,6 @@ export default function PartnerLogin({
       let res = await attemptStaffLogin();
 
       if (!res.ok) {
-        // Check if we can provision the initial front-desk PIN using an active Admin or Partner token in this browser
         const adminToken = sessionStorage.getItem('instay_admin_token');
         let magicPartnerToken = sessionStorage.getItem('instay_partner_token') || '';
 
@@ -129,9 +155,9 @@ export default function PartnerLogin({
                 method: 'POST',
                 headers: buildApiHeaders(magicPartnerToken),
                 body: JSON.stringify({
-                  phone,
+                  phone: targetPhone,
                   staff_name: 'Front Desk',
-                  pin,
+                  pin: targetPin,
                 }),
               }
             );
@@ -143,8 +169,7 @@ export default function PartnerLogin({
           }
 
           if (!res.ok) {
-            // Fall back directly to the verified 72-hour partner token if magic-link succeeded
-            loginPartner(magicPartnerToken, phone, targetPropertyId);
+            loginPartner(magicPartnerToken, targetPhone, targetPropertyId);
             navigate('/partner');
             return;
           }
@@ -160,13 +185,26 @@ export default function PartnerLogin({
         throw new Error('Authentication token missing in server response');
       }
       const resolvedPropertyId = data.property_id || targetPropertyId;
-      loginPartner(token, phone, resolvedPropertyId);
+      loginPartner(token, targetPhone, resolvedPropertyId);
       navigate('/partner');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handlePinLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    await executePinLogin(selectedProperty.trim(), phone, pin);
+  };
+
+  const handleDemoPartnerLogin = async (demoPropertyId: string) => {
+    const demoPhone = phone.length === 10 ? phone : '9999900001';
+    setSelectedProperty(demoPropertyId);
+    setPhone(demoPhone);
+    setPin('8421');
+    await executePinLogin(demoPropertyId, demoPhone, '8421');
   };
 
   return (
@@ -317,6 +355,39 @@ export default function PartnerLogin({
               {error}
             </div>
           )}
+
+          <div className="pt-3 border-t border-[#E7E0D5] space-y-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-bold text-[#1F6F54] uppercase tracking-wider">
+                1-Click Demo Hotel Desks
+              </span>
+              <span className="font-mono text-[#57534E]">Front-Desk PIN: 8421</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleDemoPartnerLogin('prop_bly_01')}
+                className="p-2.5 rounded-xl bg-[#1F6F54]/10 hover:bg-[#1F6F54]/15 border border-[#1F6F54]/25 text-left transition cursor-pointer"
+              >
+                <div className="text-xs font-bold text-[#1F6F54]">Hotel Diplomat</div>
+                <div className="text-[10px] font-mono text-[#57534E]">
+                  Bareilly · prop_bly_01 · PIN 8421
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleDemoPartnerLogin('prop_jpr_01')}
+                className="p-2.5 rounded-xl bg-[#1F6F54]/10 hover:bg-[#1F6F54]/15 border border-[#1F6F54]/25 text-left transition cursor-pointer"
+              >
+                <div className="text-xs font-bold text-[#1F6F54]">Pink City Heritage Inn</div>
+                <div className="text-[10px] font-mono text-[#57534E]">
+                  Jaipur · prop_jpr_01 · PIN 8421
+                </div>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="text-center text-[11px] text-[#78716C]">

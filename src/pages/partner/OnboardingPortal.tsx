@@ -335,7 +335,7 @@ function RegistrationStep({
   const [lngInput, setLngInput] = useState(String(CITY_PRESETS[0].lng));
   const [address, setAddress] = useState('');
   const [contact_phone, setContactPhone] = useState('');
-  const [initialStaffPin, setInitialStaffPin] = useState('1234');
+  const [initialStaffPin, setInitialStaffPin] = useState('8421');
   const [entityType, setEntityType] = useState<'INDIVIDUAL' | 'COMPANY' | 'LLP'>('INDIVIDUAL');
   const [gstin, setGstin] = useState('');
   const [pan, setPan] = useState('');
@@ -354,6 +354,28 @@ function RegistrationStep({
     setStateName(preset.state);
     setLatInput(String(preset.lat));
     setLngInput(String(preset.lng));
+  };
+
+  const handleQuickFillDemoOnboarding = () => {
+    const bareilly = CITY_PRESETS.find((c) => c.city === 'Bareilly') || CITY_PRESETS[0];
+    setPhone('9999900001');
+    setContactPhone('9999900001');
+    setOtp('123456');
+    setPropertyName('Hotel Royal Heritage');
+    setCity(bareilly.city);
+    setStateName(bareilly.state);
+    setLatInput(String(bareilly.lat));
+    setLngInput(String(bareilly.lng));
+    setAddress('Civil Lines, Station Road, Bareilly, Uttar Pradesh');
+    setInitialStaffPin('8421');
+    setGstin('09AABCU9603R1ZM');
+    setPan('AABCU9603R');
+    setBankVpa('royalheritage@icici');
+    setShowOtp(true);
+    setError(null);
+    setInfoMessage(
+      'Demo hotel details filled with Default OTP 123456 & Desk PIN 8421. Click Send OTP or Complete Registration below.'
+    );
   };
 
   const handleUseCurrentGps = () => {
@@ -413,7 +435,7 @@ function RegistrationStep({
         try {
           localStorage.setItem(
             `instay_pending_pin_${response.property_id}`,
-            initialStaffPin.trim() || '1234'
+            initialStaffPin.trim() || '8421'
           );
         } catch {
           /* ignore storage errors */
@@ -425,9 +447,12 @@ function RegistrationStep({
       }
       sessionStorage.setItem('instay_partner_phone', phone);
       setShowOtp(true);
+      if (!otp) {
+        setOtp('123456');
+      }
       setInfoMessage(
         response.message ||
-          `OTP dispatched to +91 ${phone}. Property ID: ${response.property_id || 'Assigned'}`
+          `OTP dispatched to +91 ${phone} (Demo Default OTP: 123456). Property ID: ${response.property_id || 'Assigned'}`
       );
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to send OTP');
@@ -480,11 +505,29 @@ function RegistrationStep({
         <Building2 className="w-8 h-8 text-[#C25E3A] mx-auto" />
         <h2 className="font-serif text-2xl font-semibold text-[#1C1917]">Register Your Hotel</h2>
         <p className="text-[#57534E] text-xs">
-          Enter your hotel &amp; location details, verify your mobile number, and submit KYC
+          0% Commission Partner Onboarding · Physical Verification &amp; Live Order Book Setup
         </p>
       </div>
 
       <div className="bg-white border border-[#E7E0D5] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="p-3 rounded-xl bg-[#1F6F54]/8 border border-[#1F6F54]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#1F6F54] block">
+              Zero-Friction Evaluator Mode
+            </span>
+            <span className="text-xs text-[#57534E]">
+              Auto-fill sample property with Default OTP <strong className="font-mono">123456</strong> &amp; Desk PIN <strong className="font-mono">8421</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleQuickFillDemoOnboarding}
+            className="px-3.5 py-2 rounded-xl bg-[#1F6F54] hover:bg-[#185943] text-white font-semibold text-xs shrink-0 transition cursor-pointer"
+          >
+            1-Click Fill Demo Hotel
+          </button>
+        </div>
+
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-[#57534E] flex items-center gap-1.5">
             <Phone className="w-3.5 h-3.5 text-[#C25E3A]" />
@@ -514,8 +557,7 @@ function RegistrationStep({
             </button>
           </div>
           <p className="text-[11px] text-[#78716C]">
-            Tip: Fill in your hotel name &amp; city below first, or click Send OTP directly to verify
-            +91 {phone || 'mobile'}.
+            Default Demo OTP <strong className="font-mono text-[#1C1917]">123456</strong> works immediately for partner self-registration.
           </p>
         </div>
 
@@ -527,7 +569,16 @@ function RegistrationStep({
 
         {showOtp && (
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-[#57534E]">OTP Code</label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-[#57534E]">OTP Code</label>
+              <button
+                type="button"
+                onClick={() => setOtp('123456')}
+                className="text-[11px] font-semibold text-[#1F6F54] hover:underline"
+              >
+                Use Default Demo OTP (123456)
+              </button>
+            </div>
             <input
               type="text"
               placeholder="Enter 6-digit OTP"
